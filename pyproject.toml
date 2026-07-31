@@ -9,6 +9,7 @@ dependencies = [
     "odfpy>=1.4.1",
     "pandas>=3.0.5",
     "pingouin>=0.6.1",
+    "pyqt5>=5.15.11",
     "scipy>=1.18.0",
     "seaborn>=0.13.2",
 ]
