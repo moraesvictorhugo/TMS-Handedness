@@ -3,13 +3,11 @@ name = "tms-handedness"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.11,<3.12"
 dependencies = [
-    "matplotlib>=3.11.1",
-    "odfpy>=1.4.1",
-    "pandas>=3.0.5",
-    "pingouin>=0.6.1",
-    "pyqt5>=5.15.11",
-    "scipy>=1.18.0",
-    "seaborn>=0.13.2",
+    "pymer4==0.8.2",
+    "pandas<2.2",
+    "numpy<2",
+    "scipy",
+    "matplotlib",
 ]
