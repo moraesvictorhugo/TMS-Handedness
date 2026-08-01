@@ -450,6 +450,7 @@ dependencies = [
     { name = "pandas" },
     { name = "pymer4" },
     { name = "scipy" },
+    { name = "seaborn" },
 ]
 
 [package.metadata]
@@ -459,6 +460,7 @@ requires-dist = [
     { name = "pandas", specifier = "<2.2" },
     { name = "pymer4", specifier = "==0.8.2" },
     { name = "scipy" },
+    { name = "seaborn", specifier = ">=0.13.2" },
 ]
 
 [[package]]
