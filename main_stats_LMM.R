@@ -23,13 +23,13 @@ library(car)           # Levene's test
 # ---- GLOBAL SWITCH ----------------------------------------------------------
 # TRUE  -> every figure is written to figs/ (and also shown)
 # FALSE -> figures are only displayed, nothing is written to disk
-SAVE_FIGS <- FALSE
+SAVE_FIGS <- TRUE
 
 FIG_DIR <- "figs"
 if (SAVE_FIGS) dir.create(FIG_DIR, showWarnings = FALSE, recursive = TRUE)
 
 # Small helper: saves only when SAVE_FIGS is TRUE, always prints the plot.
-save_fig <- function(plot, name, width = 5, height = 4, dpi = 300) {
+save_fig <- function(plot, name, width = 7.2, height = 5, dpi = 600) {
   print(plot)
   if (SAVE_FIGS) {
     ggsave(file.path(FIG_DIR, name), plot,
@@ -49,7 +49,7 @@ tidy_emm <- function(x) {
     rename_with(~ "upper", matches("^(upper\\.CL|asymp\\.UCL)$"))
 }
 
-theme_set(theme_classic(base_size = 22))
+theme_set(theme_classic(base_size = 6))
 
 HEMI_COLS <- c(HD = "#2b6cb0", HE = "#c53030")
 
