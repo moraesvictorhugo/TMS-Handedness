@@ -109,7 +109,7 @@ add_ratio <- function(x) {
 # 1. LOAD AND PREPARE THE DATA
 # =============================================================================
 
-dat_raw <- read_csv("data/results_reprocessed_all_trials.csv",
+dat_raw <- read_csv("data/results_reprocessed_all_trials_cleaned.csv",
                     show_col_types = FALSE)
 
 # NOTE: the object is named `dat`, not `df`, to avoid masking stats::df().
@@ -152,8 +152,16 @@ cat(sprintf("\nn = %d trials from %d participants\n",
 # hemispheres: it prevents the hemisphere effect from being over-confident.
 # =============================================================================
 
+# mod <- lmer(
+#   log_mep ~ hemisphere * state * posture * muscle + (1 + hemisphere | subject),
+#   data    = dat,
+#   REML    = TRUE,                                # unbiased variance components
+#   control = lmerControl(optimizer = "bobyqa",    # more stable than the default
+#                         optCtrl   = list(maxfun = 2e5))
+# )
+
 mod <- lmer(
-  log_mep ~ hemisphere * state * posture * muscle + (1 + hemisphere | subject),
+  log_mep ~ hemisphere * state * posture * muscle + (1 + hemisphere + state + posture || subject),
   data    = dat,
   REML    = TRUE,                                # unbiased variance components
   control = lmerControl(optimizer = "bobyqa",    # more stable than the default
@@ -616,10 +624,6 @@ print(VarCorr(mod))
 '''
 TO-DO list:
 
-1. Problema 1 — Trials artefatuais (Sujeito 9)
-
-Diagnóstico. MEP de ~4 µV durante contração voluntária, em FCR+ECR+FPB simultaneamente,
-na mesma postura (0). Três músculos falharem juntos indica falha de aquisição, não fisiologia.
 
 2. Problema 2 — Estrutura aleatória incompleta
 

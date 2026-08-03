@@ -33,6 +33,13 @@ fit_health <- function(models) {
   }))
 }
 
+# ---- 0c. Helper: extract random-effects term from a fitted model ------------
+# Returns e.g. "(1 + hemisphere | subject)" so Step 2 can reuse the chosen RE.
+re_term <- function(model) {
+  bars <- findbars(formula(model))
+  paste0("(", vapply(bars, deparse, character(1)), ")", collapse = " + ")
+}
+
 # ---- 1. Data ----------------------------------------------------------------
 df <- read_csv("data/results_reprocessed_all_trials.csv", show_col_types = FALSE) |>
   filter(!is.na(MEP_amplitude), MEP_amplitude > 0) |>
@@ -50,32 +57,48 @@ df <- read_csv("data/results_reprocessed_all_trials.csv", show_col_types = FALSE
 # =============================================================================
 FX <- log_mep ~ hemisphere * type * condition * muscle
 
-r_int    <- lmer(update(FX, . ~ . + (1 | subject)),               df, REML = TRUE, control = CTRL)
-r_slope0 <- lmer(update(FX, . ~ . + (1 + hemisphere || subject)), df, REML = TRUE, control = CTRL)
-r_slope  <- lmer(update(FX, . ~ . + (1 + hemisphere | subject)),  df, REML = TRUE, control = CTRL)
+r_int     <- lmer(update(FX, . ~ . + (1 | subject)),                                   df, REML = TRUE, control = CTRL)
+r_slope0  <- lmer(update(FX, . ~ . + (1 + hemisphere || subject)),                     df, REML = TRUE, control = CTRL)
+r_slope   <- lmer(update(FX, . ~ . + (1 + hemisphere | subject)),                      df, REML = TRUE, control = CTRL)
+r_ht0     <- lmer(update(FX, . ~ . + (1 + hemisphere + type || subject)),              df, REML = TRUE, control = CTRL)
+r_ht      <- lmer(update(FX, . ~ . + (1 + hemisphere + type | subject)),               df, REML = TRUE, control = CTRL)
+r_htc0    <- lmer(update(FX, . ~ . + (1 + hemisphere + type + condition || subject)),  df, REML = TRUE, control = CTRL)
+r_htc     <- lmer(update(FX, . ~ . + (1 + hemisphere + type + condition | subject)),   df, REML = TRUE, control = CTRL)
 
-rand_mods <- list(r_int = r_int, r_slope0 = r_slope0, r_slope = r_slope)
+rand_mods <- list(r_int = r_int, r_slope0 = r_slope0, r_slope = r_slope,
+                  r_ht0 = r_ht0, r_ht = r_ht, r_htc0 = r_htc0, r_htc = r_htc)
 
 cat("\n-- Fit health: random structures --\n")
 print(fit_health(rand_mods))
 
 cat("\n-- LRT: random structures --\n")
-print(anova(r_int, r_slope0, r_slope, refit = FALSE))
+print(anova(r_int, r_slope0, r_slope, r_ht0, r_ht, r_htc0, r_htc, refit = FALSE))
 
 cat("\n-- Information criteria --\n")
-print(compare_performance(r_int, r_slope0, r_slope, rank = TRUE))
+print(compare_performance(r_int, r_slope0, r_slope, r_ht0, r_ht, r_htc0, r_htc, rank = TRUE))
 
 # -> pick the richest NON-singular, converged structure supported by LRT/AIC.
-random_best <- r_slope    # <-- EDIT after inspecting fit_health + LRT
+#    EDIT this single line after inspecting fit_health + LRT; Step 2 follows it.
+random_best <- r_htc0    # <-- EDIT ME (e.g. r_int, r_slope0, r_ht0, r_htc, ...)
+
+# Build the RE string that Step 2 will reuse for every fixed-structure model.
+RE  <- re_term(random_best)
+cat("\n-- Random structure carried into Step 2 --\n")
+cat(RE, "\n")
 
 # =============================================================================
 # STEP 2 — FIXED-EFFECT STRUCTURE  (random part constant, ML, REML = FALSE)
 # =============================================================================
-f_full   <- log_mep ~ hemisphere * type * condition * muscle + (1 + hemisphere | subject)
-f_3way   <- log_mep ~ hemisphere * type * muscle + condition + (1 + hemisphere | subject)
-f_hyp    <- log_mep ~ hemisphere * muscle + type + condition + (1 + hemisphere | subject)
-f_hxm_t  <- log_mep ~ hemisphere * muscle * type + condition + (1 + hemisphere | subject)
-f_add    <- log_mep ~ hemisphere + type + condition + muscle + (1 + hemisphere | subject)
+# Fixed parts only; the chosen RE (from Step 1) is appended programmatically.
+add_re <- function(fixed_rhs) {
+  reformulate(c(fixed_rhs, RE), response = "log_mep")
+}
+
+f_full  <- add_re("hemisphere * type * condition * muscle")
+f_3way  <- add_re(c("hemisphere * type * muscle", "condition"))
+f_hyp   <- add_re(c("hemisphere * muscle", "type", "condition"))
+f_hxm_t <- add_re(c("hemisphere * muscle * type", "condition"))
+f_add   <- add_re(c("hemisphere", "type", "condition", "muscle"))
 
 m_full  <- lmer(f_full,  df, REML = FALSE, control = CTRL)
 m_3way  <- lmer(f_3way,  df, REML = FALSE, control = CTRL)
@@ -91,7 +114,8 @@ health <- fit_health(fix_mods)
 print(health)
 
 # Warn loudly if any candidate is unhealthy: its comparison is unreliable.
-bad <- health$model[health$singular | health$n_warn > 0 | health$max_grad > 0.002]
+bad <- health$model[health$singular | health$n_warn > 0 |
+                     (!is.na(health$max_grad) & health$max_grad > 0.002)]
 if (length(bad))
   warning("Unhealthy fits (interpret with caution): ", paste(bad, collapse = ", "))
 
