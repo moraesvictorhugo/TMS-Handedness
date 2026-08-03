@@ -1,5 +1,5 @@
 # =============================================================================
-# MEP amplitude ~ hemisphere x type x condition x muscle
+# MEP amplitude ~ hemisphere x state x posture x muscle
 # Linear mixed-effects model on the log scale, with post-hoc tests
 # and model diagnostics.
 #
@@ -23,7 +23,7 @@ library(car)           # Levene's test
 # ---- GLOBAL SWITCH ----------------------------------------------------------
 # TRUE  -> every figure is written to figs/ (and also shown)
 # FALSE -> figures are only displayed, nothing is written to disk
-SAVE_FIGS <- TRUE
+SAVE_FIGS <- FALSE
 
 FIG_DIR <- "figs"
 if (SAVE_FIGS) dir.create(FIG_DIR, showWarnings = FALSE, recursive = TRUE)
@@ -51,11 +51,12 @@ tidy_emm <- function(x) {
 
 theme_set(theme_classic(base_size = 6))
 
-HEMI_COLS <- c(HD = "#2b6cb0", HE = "#c53030")
+HEMI_COLS <- c(right = "#2b6cb0", left = "#c53030")
 
 # Sum-to-zero (orthogonal) contrasts -> makes the Type III ANOVA interpretable.
 # NOTE: this MUST be set BEFORE fitting the model.
 options(contrasts = c("contr.sum", "contr.poly"))
+options(scipen = 999) # Force decimal notation
 
 # -----------------------------------------------------------------------------
 # 1. Load and prepare the data
@@ -65,20 +66,24 @@ df_raw <- read_csv("data/results_reprocessed_all_trials.csv", show_col_types = F
 df <- df_raw |>
   # the log transform requires strictly positive values
   filter(!is.na(MEP_amplitude), MEP_amplitude > 0) |>
+  # type -> state (R -> rest, C -> contraction); condition -> posture
+  rename(state = type, posture = condition) |>
   mutate(
     # MEP amplitudes are strongly right-skewed; log makes residuals ~normal
     # and turns multiplicative effects into additive ones
     log_mep    = log(MEP_amplitude),
     subject    = factor(subject),
     # LEVEL ORDER matters: the 1st level is the reference for the contrasts
-    hemisphere = factor(hemisphere),                     # alphabetical: HD, HE
-    type       = factor(type,      levels = c("R", "C")),
-    condition  = factor(condition),
-    muscle     = factor(muscle,    levels = c("FRC", "ECR", "FPB"))
+    hemisphere = factor(hemisphere, levels = c("HD", "HE"),
+                        labels = c("right", "left")),    
+    state      = factor(state, levels = c("R", "C"),
+                        labels = c("rest", "contraction")),
+    posture    = factor(posture),
+    muscle     = factor(muscle,    levels = c("FCR", "ECR", "FPB"))
   )
 
 # Trial count
-print(with(df, table(muscle, hemisphere, type)))   # look for empty cells
+print(with(df, table(muscle, hemisphere, state)))   # look for empty cells
 
 # -----------------------------------------------------------------------------
 # 2. Fit the model
@@ -89,7 +94,7 @@ print(with(df, table(muscle, hemisphere, type)))   # look for empty cells
 #   hemispheres: it prevents the hemisphere effect from being over-confident.
 # -----------------------------------------------------------------------------
 mod <- lmer(
-  log_mep ~ hemisphere * type * condition * muscle + (1 + hemisphere | subject),
+  log_mep ~ hemisphere * state * posture * muscle + (1 + hemisphere | subject),
   data    = df,
   REML    = TRUE,                        # REML = unbiased variance components
   control = lmerControl(optimizer = "bobyqa",   # more stable than the default
@@ -110,9 +115,9 @@ summary(mod)
 anova(mod, type = 3)
 
 # -----------------------------------------------------------------------------
-# 3. Post-hoc: hemispheric effect within each muscle x type combination
+# 3. Post-hoc: hemispheric effect within each muscle x state combination
 # -----------------------------------------------------------------------------
-emm <- emmeans(mod, ~ hemisphere | muscle * type, lmer.df = "satterthwaite")
+emm <- emmeans(mod, ~ hemisphere | muscle * state, lmer.df = "satterthwaite")
 
 con <- contrast(emm, method = "pairwise", adjust = "tukey") |>
   tidy_emm() |>
@@ -124,7 +129,7 @@ con <- contrast(emm, method = "pairwise", adjust = "tukey") |>
     ratio_hi = exp(upper)
   )
 
-print(con[, c("contrast", "muscle", "type", "estimate", "ratio",
+print(con[, c("contrast", "muscle", "state", "estimate", "ratio",
               "ratio_lo", "ratio_hi", "p.value")])
 
 # Same thing done by emmeans itself: type = "response" back-transforms the
@@ -134,16 +139,16 @@ contrast(emm, "pairwise", adjust = "tukey", type = "response")
 # -----------------------------------------------------------------------------
 # 4. Figures
 #
-# Rationale: the finding is an INTERACTION (the sign of the HD-HE difference
-# flips between R and C). Grouped bars force the reader to compare heights and
-# hide the crossing, so we use:
+# Rationale: the finding is an INTERACTION (the sign of the right-left difference
+# flips between rest and contraction). Grouped bars force the reader to compare
+# heights and hide the crossing, so we use:
 #   4a. interaction plot (crossing lines) over per-subject means
 #   4b. contrast plot (ratio vs 1.0) - matches exactly the reported test
 #   4c. same interaction plot faceted by muscle, to show FPB specificity
 # The y axis is log10 because the model is additive on the log scale:
 # equal vertical distances then mean equal multiplicative effects.
 # -----------------------------------------------------------------------------
-emm_ht <- emmeans(mod, ~ hemisphere * type | muscle) |>
+emm_ht <- emmeans(mod, ~ hemisphere * state | muscle) |>
   tidy_emm() |>
   mutate(
     mep = exp(emmean),   # back-transform to mV (geometric mean)
@@ -153,7 +158,7 @@ emm_ht <- emmeans(mod, ~ hemisphere * type | muscle) |>
 
 # Per-subject geometric means: the raw data behind the model estimates
 d_subj <- df |>
-  group_by(subject, muscle, hemisphere, type) |>
+  group_by(subject, muscle, hemisphere, state) |>
   summarise(mep = exp(mean(log_mep)), .groups = "drop")
 
 DODGE <- position_dodge(width = 0.14)
@@ -162,16 +167,16 @@ DODGE <- position_dodge(width = 0.14)
 d_fpb      <- filter(emm_ht, muscle == "FPB")
 d_subj_fpb <- filter(d_subj, muscle == "FPB")
 
-# p-values placed above the highest CI of each type
+# p-values placed above the highest CI of each state
 p_ann <- con |>
   filter(muscle == "FPB") |>
   mutate(label = sprintf("p = %.3f", p.value)) |>
-  left_join(d_fpb |> group_by(type) |> summarise(ytop = max(hi), .groups = "drop"),
-            by = "type")
+  left_join(d_fpb |> group_by(state) |> summarise(ytop = max(hi), .groups = "drop"),
+            by = "state")
 
-p_int <- ggplot(d_fpb, aes(x = type, y = mep,
+p_int <- ggplot(d_fpb, aes(x = state, y = mep,
                            colour = hemisphere, group = hemisphere)) +
-  # background: each subject, thin lines connecting R -> C
+  # background: each subject, thin lines connecting rest -> contraction
   geom_line(data = d_subj_fpb,
             aes(group = interaction(subject, hemisphere)),
             alpha = 0.18, linewidth = 0.4) +
@@ -183,10 +188,10 @@ p_int <- ggplot(d_fpb, aes(x = type, y = mep,
                 linewidth = 0.7, position = DODGE) +
   geom_point(size = 3, position = DODGE) +
   geom_text(data = p_ann, inherit.aes = FALSE,
-            aes(x = type, y = ytop * 1.12, label = label), size = 3.2) +
+            aes(x = state, y = ytop * 1.12, label = label), size = 3.2) +
   scale_y_log10() +
   scale_colour_manual(values = HEMI_COLS, name = "Hemisphere") +
-  labs(x = "Type", y = "MEP amplitude (mV, log scale)",
+  labs(x = "State", y = "MEP amplitude (mV, back-transformed)",
        title = "FPB - reversal of hemispheric asymmetry",
        subtitle = "Model-estimated means (95% CI) over per-subject geometric means")
 
@@ -198,16 +203,16 @@ save_fig(p_int, "fpb_interaction.png", width = 5.5, height = 4.2)
 d_ratio <- filter(con, muscle == "FPB") |>
   mutate(label = sprintf("p = %.3f", p.value))
 
-p_ratio <- ggplot(d_ratio, aes(x = ratio, y = type)) +
+p_ratio <- ggplot(d_ratio, aes(x = ratio, y = state)) +
   geom_vline(xintercept = 1, linetype = "dashed", colour = "grey40") +
   geom_errorbarh(aes(xmin = ratio_lo, xmax = ratio_hi),
                  height = 0.12, linewidth = 0.7) +
   geom_point(size = 3.5) +
   geom_text(aes(label = label), vjust = -1.3, size = 3.2) +
   scale_x_log10() +
-  labs(x = "MEP ratio, HD / HE (log scale)", y = "Type",
-       title = "FPB - hemispheric asymmetry reverses between R and C",
-       subtitle = "Ratio > 1 favours HD; dashed line = no asymmetry")
+  labs(x = "MEP ratio, right / left (log scale)", y = "State",
+       title = "FPB - hemispheric asymmetry reverses between rest and contraction",
+       subtitle = "Ratio > 1 favours the right hemisphere; dashed line = no asymmetry")
 
 save_fig(p_ratio, "fpb_ratio.png", width = 5.5, height = 3.2)
 
@@ -219,7 +224,7 @@ p_combined <- (p_int / p_ratio) +
 save_fig(p_combined, "fpb_combined.png", width = 6, height = 7.5)
 
 # ---- 4d. All muscles: shows the reversal is FPB-specific -------------------
-p_all <- ggplot(emm_ht, aes(x = type, y = mep,
+p_all <- ggplot(emm_ht, aes(x = state, y = mep,
                             colour = hemisphere, group = hemisphere)) +
   geom_line(data = d_subj, aes(group = interaction(subject, hemisphere)),
             alpha = 0.15, linewidth = 0.35) +
@@ -231,22 +236,23 @@ p_all <- ggplot(emm_ht, aes(x = type, y = mep,
   scale_y_log10() +
   scale_colour_manual(values = HEMI_COLS, name = "Hemisphere") +
   facet_wrap(~ muscle) +
-  labs(x = "Type", y = "MEP amplitude (mV, log scale)",
+  labs(x = "State", y = "MEP amplitude (mV, back-transformed)",
        title = "Hemispheric asymmetry by muscle",
-       subtitle = "Lines cross only in FPB -> the reversal is muscle-specific")
+       #subtitle = "Lines cross only in FPB -> the reversal is muscle-specific"
+       )
 
 save_fig(p_all, "all_muscles_interaction.png", width = 9, height = 3.6)
 
 # ---- 4e. Forest plot of all hemispheric contrasts --------------------------
-# One-glance summary of every muscle x type comparison in the post-hoc table.
-p_forest <- ggplot(con, aes(x = ratio, y = type, colour = muscle)) +
+# One-glance summary of every muscle x state comparison in the post-hoc table.
+p_forest <- ggplot(con, aes(x = ratio, y = state, colour = muscle)) +
   geom_vline(xintercept = 1, linetype = "dashed", colour = "grey40") +
   geom_errorbarh(aes(xmin = ratio_lo, xmax = ratio_hi),
                  height = 0.1, linewidth = 0.6,
                  position = position_dodge(0.5)) +
   geom_point(size = 2.8, position = position_dodge(0.5)) +
   scale_x_log10() +
-  labs(x = "MEP ratio, HD / HE (log scale)", y = "Type",
+    labs(x = "MEP ratio, right / left (log scale)", y = "State",
        colour = "Muscle",
        title = "Hemispheric contrasts (Tukey-adjusted 95% CI)")
 
@@ -298,7 +304,7 @@ model_performance(mod)                      # AIC, BIC, RMSE, ICC
 # If a factor is significant, consider modelling the variance (nlme::weights)
 # or reporting robust/heteroscedasticity-consistent inference.
 res <- residuals(mod)
-for (g in c("muscle", "hemisphere", "type", "condition")) {
+for (g in c("muscle", "hemisphere", "state", "posture")) {
   lv <- leveneTest(res ~ df[[g]])
   cat(sprintf("Levene %-11s F = %6.2f, p = %.4f\n",
               g, lv$`F value`[1], lv$`Pr(>F)`[1]))
@@ -317,7 +323,7 @@ df |>
 df |>
   mutate(std_res = res / sd(res)) |>
   filter(abs(std_res) > 3) |>
-  select(subject, muscle, hemisphere, type, MEP_amplitude, std_res) |>
+  select(subject, muscle, hemisphere, state, MEP_amplitude, std_res) |>
   print(n = Inf)
 
 # -----------------------------------------------------------------------------
@@ -350,26 +356,3 @@ print(VarCorr(mod))
 # If convergence is doubtful, refit with every available optimiser: the fixed
 # effects should be essentially identical across them.
 # print(summary(allFit(mod)))
-
-# -----------------------------------------------------------------------------
-# 8. Comparing random-effect structures
-#
-# refit = FALSE keeps the REML fits, which is appropriate for a LRT on
-# variance components (the fixed-effect part is identical in both models).
-# -----------------------------------------------------------------------------
-mod_nocorr <- lmer(   # random slope, but correlation fixed at 0
-  log_mep ~ hemisphere * type * condition * muscle + (1 + hemisphere || subject),
-  data = df, REML = TRUE, control = lmerControl(optimizer = "bobyqa")
-)
-
-mod_simple <- lmer(   # random intercept only
-  log_mep ~ hemisphere * type * condition * muscle + (1 | subject),
-  data = df, REML = TRUE, control = lmerControl(optimizer = "bobyqa")
-)
-
-# p < .05 -> the more complex structure is justified; keep the random slope.
-# p > .05 -> prefer the simpler model (fewer parameters, no singularity risk).
-anova(mod_simple, mod_nocorr, mod, refit = FALSE)
-
-# Same conclusion from an information-criterion standpoint
-compare_performance(mod_simple, mod_nocorr, mod, rank = TRUE)
