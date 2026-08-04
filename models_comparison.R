@@ -41,7 +41,7 @@ re_term <- function(model) {
 }
 
 # ---- 1. Data ----------------------------------------------------------------
-df <- read_csv("data/results_reprocessed_all_trials.csv", show_col_types = FALSE) |>
+df <- read_csv("data/results_reprocessed_all_trials_cleaned.csv", show_col_types = FALSE) |>
   filter(!is.na(MEP_amplitude), MEP_amplitude > 0) |>
   mutate(
     log_mep    = log(MEP_amplitude),
@@ -49,7 +49,7 @@ df <- read_csv("data/results_reprocessed_all_trials.csv", show_col_types = FALSE
     hemisphere = factor(hemisphere),
     type       = factor(type,      levels = c("R", "C")),
     condition  = factor(condition),
-    muscle     = factor(muscle,    levels = c("FRC", "ECR", "FPB"))
+    muscle     = factor(muscle,    levels = c("FCR", "ECR", "FPB"))
   )
 
 # =============================================================================
@@ -58,28 +58,30 @@ df <- read_csv("data/results_reprocessed_all_trials.csv", show_col_types = FALSE
 FX <- log_mep ~ hemisphere * type * condition * muscle
 
 r_int     <- lmer(update(FX, . ~ . + (1 | subject)),                                   df, REML = TRUE, control = CTRL)
-r_slope0  <- lmer(update(FX, . ~ . + (1 + hemisphere || subject)),                     df, REML = TRUE, control = CTRL)
 r_slope   <- lmer(update(FX, . ~ . + (1 + hemisphere | subject)),                      df, REML = TRUE, control = CTRL)
-r_ht0     <- lmer(update(FX, . ~ . + (1 + hemisphere + type || subject)),              df, REML = TRUE, control = CTRL)
 r_ht      <- lmer(update(FX, . ~ . + (1 + hemisphere + type | subject)),               df, REML = TRUE, control = CTRL)
-r_htc0    <- lmer(update(FX, . ~ . + (1 + hemisphere + type + condition || subject)),  df, REML = TRUE, control = CTRL)
 r_htc     <- lmer(update(FX, . ~ . + (1 + hemisphere + type + condition | subject)),   df, REML = TRUE, control = CTRL)
+r_htcm    <- lmer(update(FX, . ~ . + (1 + hemisphere + type + condition + muscle | subject)),   df, REML = TRUE, control = CTRL)
 
-rand_mods <- list(r_int = r_int, r_slope0 = r_slope0, r_slope = r_slope,
-                  r_ht0 = r_ht0, r_ht = r_ht, r_htc0 = r_htc0, r_htc = r_htc)
+rand_mods <- list(r_int = r_int, r_slope = r_slope,
+                  r_ht = r_ht, r_htc = r_htc, r_htcm = r_htcm)
 
 cat("\n-- Fit health: random structures --\n")
 print(fit_health(rand_mods))
 
 cat("\n-- LRT: random structures --\n")
-print(anova(r_int, r_slope0, r_slope, r_ht0, r_ht, r_htc0, r_htc, refit = FALSE))
+print(anova(r_int, r_slope, r_ht, r_htc, r_htcm, refit = FALSE))
 
 cat("\n-- Information criteria --\n")
-print(compare_performance(r_int, r_slope0, r_slope, r_ht0, r_ht, r_htc0, r_htc, rank = TRUE))
+print(compare_performance(r_int, r_slope, r_ht, r_htc, r_htcm, rank = TRUE))
+
+# =============================================================================
+# STEP 2 — DECIDE THE BEST RANDOM EFFECTS TERM
+# =============================================================================
 
 # -> pick the richest NON-singular, converged structure supported by LRT/AIC.
 #    EDIT this single line after inspecting fit_health + LRT; Step 2 follows it.
-random_best <- r_htc0    # <-- EDIT ME (e.g. r_int, r_slope0, r_ht0, r_htc, ...)
+random_best <- r_htcm    # <-- EDIT ME (e.g. r_int, r_slope0, r_ht0, r_htc, ...)
 
 # Build the RE string that Step 2 will reuse for every fixed-structure model.
 RE  <- re_term(random_best)
@@ -87,7 +89,7 @@ cat("\n-- Random structure carried into Step 2 --\n")
 cat(RE, "\n")
 
 # =============================================================================
-# STEP 2 — FIXED-EFFECT STRUCTURE  (random part constant, ML, REML = FALSE)
+# STEP 3 — FIXED-EFFECT STRUCTURE  (random part constant, ML, REML = FALSE)
 # =============================================================================
 # Fixed parts only; the chosen RE (from Step 1) is appended programmatically.
 add_re <- function(fixed_rhs) {
@@ -95,19 +97,17 @@ add_re <- function(fixed_rhs) {
 }
 
 f_full  <- add_re("hemisphere * type * condition * muscle")
-f_3way  <- add_re(c("hemisphere * type * muscle", "condition"))
 f_hyp   <- add_re(c("hemisphere * muscle", "type", "condition"))
 f_hxm_t <- add_re(c("hemisphere * muscle * type", "condition"))
 f_add   <- add_re(c("hemisphere", "type", "condition", "muscle"))
 
 m_full  <- lmer(f_full,  df, REML = FALSE, control = CTRL)
-m_3way  <- lmer(f_3way,  df, REML = FALSE, control = CTRL)
 m_hyp   <- lmer(f_hyp,   df, REML = FALSE, control = CTRL)
 m_hxm_t <- lmer(f_hxm_t, df, REML = FALSE, control = CTRL)
 m_add   <- lmer(f_add,   df, REML = FALSE, control = CTRL)
 
 fix_mods <- list(m_add = m_add, m_hyp = m_hyp, m_hxm_t = m_hxm_t,
-                 m_3way = m_3way, m_full = m_full)
+                 m_full = m_full)
 
 cat("\n-- Fit health: fixed structures --\n")
 health <- fit_health(fix_mods)
@@ -120,7 +120,7 @@ if (length(bad))
   warning("Unhealthy fits (interpret with caution): ", paste(bad, collapse = ", "))
 
 cat("\n-- Fixed-structure comparison (ML) --\n")
-print(compare_performance(m_add, m_hyp, m_hxm_t, m_3way, m_full,
+print(compare_performance(m_add, m_hyp, m_hxm_t, m_full,
                           metrics = c("AIC", "BIC", "R2"), rank = TRUE))
 
 cat("\n-- Nested LRTs --\n")
