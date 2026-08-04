@@ -161,7 +161,7 @@ cat(sprintf("\nn = %d trials from %d participants\n",
 # )
 
 mod <- lmer(
-  log_mep ~ hemisphere * state * posture * muscle + (1 + hemisphere + state + posture || subject),
+  log_mep ~ hemisphere * state * posture * muscle + (1 + hemisphere + state + posture + muscle | subject),
   data    = dat,
   REML    = TRUE,                                # unbiased variance components
   control = lmerControl(optimizer = "bobyqa",    # more stable than the default
