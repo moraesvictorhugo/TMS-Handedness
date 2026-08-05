@@ -62,18 +62,24 @@ r_slope   <- lmer(update(FX, . ~ . + (1 + hemisphere | subject)),               
 r_ht      <- lmer(update(FX, . ~ . + (1 + hemisphere + type | subject)),               df, REML = TRUE, control = CTRL)
 r_htc     <- lmer(update(FX, . ~ . + (1 + hemisphere + type + condition | subject)),   df, REML = TRUE, control = CTRL)
 r_htcm    <- lmer(update(FX, . ~ . + (1 + hemisphere + type + condition + muscle | subject)),   df, REML = TRUE, control = CTRL)
+r_hsmp    <- lmer(update(FX, . ~ . + (1 + hemisphere * type + muscle + condition | subject)),   df, REML = TRUE, control = CTRL)
 
 rand_mods <- list(r_int = r_int, r_slope = r_slope,
-                  r_ht = r_ht, r_htc = r_htc, r_htcm = r_htcm)
+                  r_ht = r_ht, r_htc = r_htc, r_htcm = r_htcm,
+                  r_hsmp = r_hsmp)
 
 cat("\n-- Fit health: random structures --\n")
 print(fit_health(rand_mods))
 
 cat("\n-- LRT: random structures --\n")
-print(anova(r_int, r_slope, r_ht, r_htc, r_htcm, refit = FALSE))
+print(anova(r_int, r_slope, r_ht, r_htc, r_htcm, r_hsmp, refit = FALSE))
 
 cat("\n-- Information criteria --\n")
-print(compare_performance(r_int, r_slope, r_ht, r_htc, r_htcm, rank = TRUE))
+print(compare_performance(r_int, r_slope, r_ht, r_htc, r_htcm, r_hsmp, rank = TRUE))
+
+
+r_hsmp@optinfo$conv$opt  # deve ser 0 (convergência OK) - confirmation
+
 
 # =============================================================================
 # STEP 2 — DECIDE THE BEST RANDOM EFFECTS TERM
@@ -81,7 +87,7 @@ print(compare_performance(r_int, r_slope, r_ht, r_htc, r_htcm, rank = TRUE))
 
 # -> pick the richest NON-singular, converged structure supported by LRT/AIC.
 #    EDIT this single line after inspecting fit_health + LRT; Step 2 follows it.
-random_best <- r_htcm    # <-- EDIT ME (e.g. r_int, r_slope0, r_ht0, r_htc, ...)
+random_best <- r_hsmp    # <-- EDIT ME (e.g. r_int, r_slope0, r_ht0, r_htc, ...)
 
 # Build the RE string that Step 2 will reuse for every fixed-structure model.
 RE  <- re_term(random_best)

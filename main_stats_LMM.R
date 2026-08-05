@@ -1,8 +1,9 @@
 # =============================================================================
 # MEP amplitude ~ hemisphere x state x posture x muscle
 #
-# Linear mixed-effects model fitted on the log scale, with post-hoc contrasts,
-# interaction figures, and full model diagnostics.
+# Linear mixed-effects model fitted on the log scale, with planned post-hoc
+# contrasts and full model diagnostics. Figures are produced by a separate
+# script.
 #
 # Project : TMS-Handedness
 # Response: log(MEP amplitude)
@@ -23,27 +24,21 @@ library(lmerTest)      # adds Satterthwaite p-values to lmer objects
 library(emmeans)       # estimated marginal means + contrasts
 library(performance)   # check_model() and numeric diagnostics
 library(see)           # plotting backend for performance
-library(ggplot2)
-library(patchwork)     # composing multi-panel figures
 library(car)           # Levene's test
 
 
 # ---- Global switches --------------------------------------------------------
-# SAVE_FIGS  TRUE  -> every figure is written to figs/ (and also displayed)
-#            FALSE -> figures are only displayed, nothing is written to disk
 # FULL_DF    TRUE  -> force Satterthwaite df despite n > 3000 (slow, memory-heavy)
 #            FALSE -> accept asymptotic z-tests (report z, not t, in the paper)
-SAVE_FIGS <- FALSE
-FULL_DF   <- FALSE
-
-FIG_DIR <- "figs"
-if (SAVE_FIGS) dir.create(FIG_DIR, showWarnings = FALSE, recursive = TRUE)
+FULL_DF <- FALSE
 
 # ---- emmeans degrees-of-freedom policy --------------------------------------
-# With n = 9780 (> 3000) emmeans SILENTLY disables Satterthwaite and falls back
-# to asymptotic (z) tests, printing "Degrees-of-freedom method: asymptotic".
-# Passing lmer.df = "satterthwaite" in that situation has NO effect, so the
-# choice is made explicit here once and never repeated in the calls below.
+# With n = 9780 (> 3000) emmeans prints a Note and falls back to asymptotic (z)
+# tests, reporting "Degrees-of-freedom method: asymptotic". Passing
+# lmer.df = "satterthwaite" in that situation has NO effect, so the choice is
+# made explicit here ONCE and never overridden further down. Do not call
+# emm_options() again below: doing so would silently give different sections
+# different df methods.
 #
 # CONSEQUENCE OF FULL_DF = FALSE: all contrast statistics are z, and the
 # confidence intervals are marginally narrower than their finite-df equivalents.
@@ -62,33 +57,13 @@ if (FULL_DF) {
 options(contrasts = c("contr.sum", "contr.poly"))
 options(scipen = 999)   # force decimal notation in printed p-values
 
-# ---- Plot defaults ---------------------------------------------------------
-theme_set(theme_classic(base_size = 9))
-
-HEMI_COLS   <- c(right = "#2b6cb0", left        = "#c53030")
-STATE_COLS  <- c(rest  = "#4c6ef5", contraction = "#e8590c")
-MUSCLE_COLS <- c(FCR   = "#2b6cb0", ECR         = "#2f855a", FPB = "#c53030")
-
-DODGE       <- position_dodge(width = 0.14)
-DODGE_WIDE  <- position_dodge(width = 0.35)
-ANNOT_SIZE  <- 2.6      # matched to base_size = 9
-
 # ---- Helpers ---------------------------------------------------------------
-
-# Saves only when SAVE_FIGS is TRUE; always prints the plot.
-save_fig <- function(plot, name, width = 7.2, height = 5, dpi = 600) {
-  print(plot)
-  if (SAVE_FIGS) {
-    ggsave(file.path(FIG_DIR, name), plot,
-           width = width, height = height, dpi = dpi)
-    message("saved: ", file.path(FIG_DIR, name))
-  }
-  invisible(plot)
-}
 
 # emmeans names the CI columns lower.CL/upper.CL with finite df, but
 # asymp.LCL/asymp.UCL when df are infinite -> normalise both cases.
 # Returns a tibble so that print(n = Inf) works downstream.
+# NOTE: summary(infer = TRUE) is called here, so passing infer = c(TRUE, TRUE)
+# to contrast() is redundant and is omitted everywhere below.
 tidy_emm <- function(x) {
   x |>
     summary(infer = TRUE) |>
@@ -123,14 +98,20 @@ dat <- dat_raw |>
     # and turns multiplicative effects into additive ones
     log_mep    = log(MEP_amplitude),
     subject    = factor(subject),
-    # LEVEL ORDER matters: it defines the direction of every contrast below
+    # LEVEL ORDER matters: it defines the direction of every contrast below.
+    # posture is ordered N45 < 0 < P45 so that revpairwise yields the
+    # anatomically intuitive comparisons (0 - N45, P45 - N45, P45 - 0) rather
+    # than whatever alphabetical order happens to produce.
     hemisphere = factor(hemisphere, levels = c("HD", "HE"),
                         labels = c("right", "left")),
     state      = factor(state, levels = c("R", "C"),
                         labels = c("rest", "contraction")),
-    posture    = factor(posture),
+    posture    = factor(posture, levels = c("N45", "0", "P45")),
     muscle     = factor(muscle, levels = c("FCR", "ECR", "FPB"))
   )
+
+# Guard against a silent typo in the posture level names above.
+stopifnot(!any(is.na(dat$posture)))
 
 # Design check: look for empty or badly unbalanced cells before fitting.
 cat("\n-- Trial counts per cell --\n")
@@ -143,30 +124,45 @@ cat(sprintf("\nn = %d trials from %d participants\n",
 # =============================================================================
 # 2. FIT THE MODEL
 #
-# Random structure: (1 + hemisphere | subject)
-#   - subject-specific intercept  = between-subject differences in overall
+# Random structure: (1 + hemisphere * state + muscle + posture | subject)
+#   - subject-specific intercept = between-subject differences in overall
 #     corticospinal excitability
-#   - subject-specific hemisphere slope = between-subject differences in the
-#     asymmetry itself, with the intercept-slope correlation estimated
-# This is the appropriate structure when every subject is measured on both
-# hemispheres: it prevents the hemisphere effect from being over-confident.
+#   - subject-specific hemisphere, state, muscle and posture slopes, plus the
+#     hemisphere:state interaction, all with freely estimated correlations
+#
+# WARNING: this structure estimates 8 random-effect terms from 14 participants,
+# i.e. a 8x8 covariance matrix with 36 free parameters. It is very likely to be
+# singular or to yield unstable correlations. Section 7 MUST be inspected before
+# any inference is trusted: if isSingular(mod) is TRUE, or if any random-effect
+# correlation is at +/-1.00, refit with the parsimonious structure below and
+# report THAT model.
+#
+#   mod <- lmer(
+#     log_mep ~ hemisphere * state * posture * muscle + (1 + hemisphere | subject),
+#     data = dat, REML = TRUE,
+#     control = lmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5))
+#   )
+#
+# The fallback keeps only the subject-specific hemisphere slope, which is the
+# minimum needed to stop the hemisphere effect from being over-confident when
+# every subject is measured on both hemispheres.
 # =============================================================================
 
-# mod <- lmer(
-#   log_mep ~ hemisphere * state * posture * muscle + (1 + hemisphere | subject),
-#   data    = dat,
-#   REML    = TRUE,                                # unbiased variance components
-#   control = lmerControl(optimizer = "bobyqa",    # more stable than the default
-#                         optCtrl   = list(maxfun = 2e5))
-# )
-
 mod <- lmer(
-  log_mep ~ hemisphere * state * posture * muscle (1 + hemisphere + state + posture + muscle | subject),
+  log_mep ~ hemisphere * state * posture * muscle +
+    (1 + hemisphere * state + muscle + posture | subject),
   data    = dat,
   REML    = TRUE,                                # unbiased variance components
   control = lmerControl(optimizer = "bobyqa",    # more stable than the default
                         optCtrl   = list(maxfun = 2e5))
 )
+
+# Fail loudly rather than reporting a degenerate fit by accident.
+if (isSingular(mod)) {
+  warning("SINGULAR FIT: the random structure is too rich for 14 subjects. ",
+          "Refit with (1 + hemisphere | subject) before reporting anything.",
+          call. = FALSE)
+}
 
 # How to read summary():
 #  - "Random effects": SD of the intercept = between-subject excitability spread;
@@ -180,6 +176,12 @@ summary(mod)
 #  - These are omnibus tests only. A significant 3- or 4-way interaction means
 #    the lower-order effects are conditional and cannot stand alone.
 #  - Only the post-hoc contrasts (section 3) are directly interpretable.
+#
+# MIXED TEST STATISTICS: lmerTest::anova() computes Satterthwaite df and reports
+# F tests, because lmerTest.limit governs emmeans ONLY and does not apply here.
+# With FULL_DF = FALSE the omnibus table therefore shows F while every contrast
+# below shows z. This is expected, not an error, but it must be stated in the
+# Methods so that reviewers are not surprised by the mismatch.
 cat("\n-- Type III ANOVA (Satterthwaite) --\n")
 print(anova(mod, type = 3))
 
@@ -194,16 +196,25 @@ print(anova(mod, type = 3))
 # the asymmetry within each cell. Hemisphere has only 2 levels, so there is
 # exactly ONE contrast per cell and no within-cell adjustment applies; they are
 # reported unadjusted, alongside a Holm column computed over the 6-test family.
+#
+# CIs in both tables are UNADJUSTED while p-values are Holm-corrected. This is
+# conventional but must be declared, since a CI can exclude 1.0 while the
+# corrected p-value exceeds 0.05.
 # =============================================================================
 
 emm_hsm <- emmeans(mod, ~ hemisphere | muscle * state)
 
-con_hsm <- contrast(emm_hsm, method = "pairwise", adjust = "none") |>
+# The contrast is defined by an explicit vector rather than "pairwise" so that
+# the direction stays right - left even if the factor levels are reordered.
+con_hsm <- contrast(emm_hsm,
+                    method = list("right - left" = c(1, -1)),
+                    adjust = "none") |>
   tidy_emm() |>
   add_ratio() |>
   mutate(p_holm = p.adjust(p.value, method = "holm"))
 
 cat("\n-- Hemispheric contrasts (right - left), averaged over posture --\n")
+cat("   CIs unadjusted; p_holm corrected across the 6 contrasts.\n")
 print(con_hsm |>
         select(contrast, muscle, state, estimate,
                ratio, ratio_lo, ratio_hi, p.value, p_holm),
@@ -212,9 +223,9 @@ print(con_hsm |>
 # ---- The interaction itself -------------------------------------------------
 # Comparing two p-values across cells is NOT a test of the interaction.
 # This tests whether the right-left ratio DIFFERS between rest and contraction,
-# separately for each muscle. Requested unadjusted and Holm-corrected
-# explicitly, because `| muscle` would otherwise create three families of size
-# one and any built-in adjustment would be the identity.
+# separately for each muscle. Holm is applied manually because `| muscle` would
+# otherwise create three families of size one, for which any built-in
+# adjustment is the identity.
 int_hsm <- contrast(emmeans(mod, ~ hemisphere * state | muscle),
                     interaction = c("pairwise", "revpairwise"),
                     adjust = "none") |>
@@ -234,247 +245,62 @@ print(int_hsm, n = Inf)
 # This interaction does NOT involve hemisphere. The contrast of interest here
 # is BETWEEN POSTURES, within each state x muscle cell, averaged over
 # hemisphere. On the log scale each difference is a multiplicative ratio
-# between two postures (e.g. N45 / 0deg).
+# between two postures (e.g. P45 / N45).
 #
 # Posture has 3 levels, so the three pairwise comparisons form a complete
-# pairwise family within each cell; Holm is applied by emmeans within each
-# `by` group.
+# pairwise family within each cell. However, emmeans' own `adjust` would treat
+# each `by` group as its OWN family (6 families of 3 tests), which is far looser
+# than the label "holm" implies. Holm is therefore applied manually across all
+# 18 contrasts.
+#
+# REDUNDANCY: the three pairwise contrasts per cell are linearly dependent
+# (P45 - N45 equals the sum of the other two), so the 18-test family carries
+# less independent information than its size suggests and Holm is conservative
+# here. Reporting only P45 - N45 (6 tests) would be a defensible, better-powered
+# alternative if the manuscript needs it.
 # =============================================================================
 
 emm_spm <- emmeans(mod, ~ posture | state * muscle)
 
-con_spm <- contrast(emm_spm, method = "revpairwise", adjust = "holm") |>
+con_spm <- contrast(emm_spm, method = "revpairwise", adjust = "none") |>
   tidy_emm() |>
-  add_ratio()
+  add_ratio() |>
+  mutate(p_holm = p.adjust(p.value, method = "holm"))
 
 cat("\n-- Posture contrasts, within each state x muscle cell --\n")
+cat("   CIs unadjusted; p_holm corrected across all 18 contrasts.\n")
 print(con_spm |>
         select(contrast, state, muscle, estimate,
-               ratio, ratio_lo, ratio_hi, p.value),
+               ratio, ratio_lo, ratio_hi, p.value, p_holm),
       n = Inf)
 
 # ---- The interaction itself -------------------------------------------------
 # Tests whether the state effect (contraction - rest) differs BETWEEN postures,
-# per muscle: a ratio of ratios on the log scale.
+# per muscle: a ratio of ratios on the log scale, where 1.00 means the state
+# effect is identical in the two postures. Holm across the 9 contrasts.
 int_spm <- contrast(emmeans(mod, ~ state * posture | muscle),
                     interaction = c("revpairwise", "revpairwise"),
-                    adjust = "holm") |>
+                    adjust = "none") |>
   tidy_emm() |>
-  mutate(ratio_of_ratios = exp(estimate),
+  mutate(p_holm          = p.adjust(p.value, method = "holm"),
+         ratio_of_ratios = exp(estimate),
          rr_lo           = exp(lower),
          rr_hi           = exp(upper))
 
 cat("\n-- Interaction contrasts: does the state effect differ across postures? --\n")
-print(int_spm, n = Inf)
+print(int_spm |>
+        select(muscle, state_revpairwise, posture_revpairwise,
+               estimate, SE, z.ratio, ratio_of_ratios, rr_lo, rr_hi,
+               p.value, p_holm),
+      n = Inf)
 
-
-# =============================================================================
-# 4. FIGURES
-#
-# Rationale: every reported finding is an INTERACTION. Grouped bar charts force
-# the reader to compare heights and visually hide crossings, so the strategy is:
-#   (i)  interaction plots with connecting lines -> non-parallelism IS the effect
-#   (ii) contrast plots on the ratio scale       -> plots exactly what was tested
-#
-# The y axis is always log10 because the model is additive on the log scale:
-# equal vertical distances then correspond to equal multiplicative effects.
-# =============================================================================
-
-# ---- Model-estimated means and the raw data behind them --------------------
-emm_hs <- emmeans(mod, ~ hemisphere * state | muscle) |>
-  tidy_emm() |>
-  mutate(mep = exp(emmean),   # geometric mean, back-transformed to mV
-         lo  = exp(lower),
-         hi  = exp(upper))
-
-emm_sp <- emmeans(mod, ~ state * posture | muscle) |>
-  tidy_emm() |>
-  mutate(mep = exp(emmean),
-         lo  = exp(lower),
-         hi  = exp(upper))
-
-# Per-subject geometric means: the observed data underlying the estimates.
-d_subj_hs <- dat |>
-  group_by(subject, muscle, hemisphere, state) |>
-  summarise(mep = exp(mean(log_mep)), .groups = "drop")
-
-d_subj_sp <- dat |>
-  group_by(subject, muscle, posture, state) |>
-  summarise(mep = exp(mean(log_mep)), .groups = "drop")
-
-
-# -----------------------------------------------------------------------------
-# 4a. hemisphere x state, FPB only
-# -----------------------------------------------------------------------------
-d_fpb      <- filter(emm_hs,    muscle == "FPB")
-d_subj_fpb <- filter(d_subj_hs, muscle == "FPB")
-
-# Cell-wise p-values are descriptive and are labelled as unadjusted, positioned
-# above the highest CI of each state.
-p_ann <- con_hsm |>
-  filter(muscle == "FPB") |>
-  mutate(label = sprintf("p = %.3f (unadj.)", p.value)) |>
-  left_join(d_fpb |>
-              group_by(state) |>
-              summarise(ytop = max(hi), .groups = "drop"),
-            by = "state")
-
-p_int <- ggplot(d_fpb, aes(x = state, y = mep,
-                           colour = hemisphere, group = hemisphere)) +
-  # background: individual subjects, thin lines connecting rest -> contraction
-  geom_line(data = d_subj_fpb,
-            aes(group = interaction(subject, hemisphere)),
-            alpha = 0.18, linewidth = 0.4) +
-  geom_point(data = d_subj_fpb, alpha = 0.25, size = 1.2, position = DODGE) +
-  # foreground: estimated marginal means with 95% CI.
-  # These CIs already account for the random-effect structure (not raw SEM).
-  geom_line(linewidth = 1.1, position = DODGE) +
-  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.08,
-                linewidth = 0.7, position = DODGE) +
-  geom_point(size = 3, position = DODGE) +
-  geom_text(data = p_ann, inherit.aes = FALSE,
-            aes(x = state, y = ytop * 1.12, label = label),
-            size = ANNOT_SIZE) +
-  scale_y_log10() +
-  scale_colour_manual(values = HEMI_COLS, name = "Hemisphere") +
-  labs(x = "State", y = "MEP amplitude (mV, back-transformed)",
-       title    = "FPB: hemispheric asymmetry shifts with muscle state",
-       subtitle = "Estimated marginal means (95% CI) over per-subject geometric means")
-
-save_fig(p_int, "fpb_interaction.png", width = 5.5, height = 4.2)
-
-
-# -----------------------------------------------------------------------------
-# 4b. The effect itself: right/left ratio at rest vs during contraction.
-#     The annotation reports the INTERACTION contrast (int_hsm), which is the
-#     confirmatory test, rather than the two cell-wise p-values.
-#     geom_errorbar(orientation = "y") replaces the deprecated geom_errorbarh().
-# -----------------------------------------------------------------------------
-d_ratio <- filter(con_hsm, muscle == "FPB")
-rr_fpb  <- filter(int_hsm, muscle == "FPB")
-
-rr_label <- sprintf("state x hemisphere: RR = %.2f [%.2f, %.2f], Holm p = %s",
-                    rr_fpb$ratio_of_ratios, rr_fpb$rr_lo, rr_fpb$rr_hi,
-                    format.pval(rr_fpb$p_holm, digits = 2, eps = 0.001))
-
-p_ratio <- ggplot(d_ratio, aes(x = ratio, y = state)) +
-  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey40") +
-  geom_errorbar(aes(xmin = ratio_lo, xmax = ratio_hi),
-                orientation = "y", width = 0.12, linewidth = 0.7) +
-  geom_point(size = 3.5) +
-  annotate("text", x = 1, y = 2.45, size = ANNOT_SIZE, label = rr_label) +
-  scale_x_log10() +
-  coord_cartesian(ylim = c(0.6, 2.6), clip = "off") +
-  labs(x = "MEP ratio, right / left (log scale)", y = "State",
-       title    = "FPB: state-dependence of the hemispheric asymmetry",
-       subtitle = "Ratio > 1 favours the right hemisphere; dashed line = no asymmetry")
-
-save_fig(p_ratio, "fpb_ratio.png", width = 5.5, height = 3.2)
-
-
-# -----------------------------------------------------------------------------
-# 4c. Combined manuscript figure for the hemispheric result
-# -----------------------------------------------------------------------------
-p_hsm_combined <- (p_int / p_ratio) +
-  plot_layout(heights = c(2, 1)) +
-  plot_annotation(tag_levels = "A")
-
-save_fig(p_hsm_combined, "fpb_combined.png", width = 6, height = 7.5)
-
-
-# -----------------------------------------------------------------------------
-# 4d. All muscles: shows that the state-dependence is muscle-specific
-# -----------------------------------------------------------------------------
-p_all <- ggplot(emm_hs, aes(x = state, y = mep,
-                            colour = hemisphere, group = hemisphere)) +
-  geom_line(data = d_subj_hs, aes(group = interaction(subject, hemisphere)),
-            alpha = 0.15, linewidth = 0.35) +
-  geom_point(data = d_subj_hs, alpha = 0.20, size = 1, position = DODGE) +
-  geom_line(linewidth = 1, position = DODGE) +
-  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.08,
-                linewidth = 0.6, position = DODGE) +
-  geom_point(size = 2.5, position = DODGE) +
-  facet_wrap(~ muscle) +
-  scale_y_log10() +
-  scale_colour_manual(values = HEMI_COLS, name = "Hemisphere") +
-  labs(x = "State", y = "MEP amplitude (mV, back-transformed)",
-       title    = "Hemispheric asymmetry by muscle",
-       subtitle = "Divergence between states differs across muscles")
-
-save_fig(p_all, "all_muscles_interaction.png", width = 9, height = 3.6)
-
-
-# -----------------------------------------------------------------------------
-# 4e. Forest plot: every hemispheric contrast in one panel
-# -----------------------------------------------------------------------------
-p_forest <- ggplot(con_hsm, aes(x = ratio, y = state, colour = muscle)) +
-  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey40") +
-  geom_errorbar(aes(xmin = ratio_lo, xmax = ratio_hi),
-                orientation = "y", width = 0.10, linewidth = 0.6,
-                position = position_dodge(0.5)) +
-  geom_point(size = 2.8, position = position_dodge(0.5)) +
-  scale_x_log10() +
-  scale_colour_manual(values = MUSCLE_COLS, name = "Muscle") +
-  labs(x = "MEP ratio, right / left (log scale)", y = "State",
-       title    = "Hemispheric contrasts across all muscle x state cells",
-       subtitle = "Unadjusted 95% CI; see con_hsm$p_holm for corrected p-values")
-
-save_fig(p_forest, "contrasts_forest.png", width = 6, height = 3.4)
-
-
-# -----------------------------------------------------------------------------
-# 4f. state x posture x muscle: means
-#     Posture on x, state as colour, faceted by muscle.
-#     Panel-to-panel differences in the shape of each coloured line = the 3-way.
-# -----------------------------------------------------------------------------
-p_spm <- ggplot(emm_sp, aes(x = posture, y = mep,
-                            colour = state, group = state)) +
-  geom_point(data = d_subj_sp, alpha = 0.18, size = 1, position = DODGE) +
-  geom_line(linewidth = 1, position = DODGE) +
-  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.08,
-                linewidth = 0.6, position = DODGE) +
-  geom_point(size = 2.5, position = DODGE) +
-  facet_wrap(~ muscle) +
-  scale_y_log10() +
-  scale_colour_manual(values = STATE_COLS, name = "State") +
-  labs(x = "Posture", y = "MEP amplitude (mV, back-transformed)",
-       title    = "MEP amplitude across postures and states",
-       subtitle = "Estimated marginal means (95% CI); non-parallel lines = interaction")
-
-save_fig(p_spm, "spm_interaction.png", width = 9, height = 3.6)
-
-
-# -----------------------------------------------------------------------------
-# 4g. state x posture x muscle: the contrasts themselves.
-#     One point per posture pair, coloured by state, faceted by muscle.
-#     A pair whose CI excludes 1 differs between those two postures; a colour
-#     separation within a facet is the state x posture interaction.
-# -----------------------------------------------------------------------------
-p_fac <- ggplot(con_spm, aes(x = ratio, y = contrast, colour = state)) +
-  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey40") +
-  geom_errorbar(aes(xmin = ratio_lo, xmax = ratio_hi),
-                orientation = "y", width = 0.12, linewidth = 0.6,
-                position = position_dodge(0.5)) +
-  geom_point(size = 2.8, position = position_dodge(0.5)) +
-  facet_wrap(~ muscle) +
-  scale_x_log10() +
-  scale_colour_manual(values = STATE_COLS, name = "State") +
-  labs(x = "MEP ratio between postures (log scale)", y = "Posture contrast",
-       title    = "Posture contrasts within each state and muscle",
-       subtitle = "Dashed line = no difference (Holm-adjusted 95% CI within each cell)")
-
-save_fig(p_fac, "spm_posture_contrasts.png", width = 9, height = 3.8)
-
-
-# -----------------------------------------------------------------------------
-# 4h. Combined manuscript figure for the posture result
-# -----------------------------------------------------------------------------
-p_spm_combined <- (p_spm / p_fac) +
-  plot_layout(heights = c(1, 1)) +
-  plot_annotation(tag_levels = "A")
-
-save_fig(p_spm_combined, "spm_combined.png", width = 9, height = 7.4)
-
+# ---- Holm family sizes, for the Methods section -----------------------------
+cat("\n-- Holm family sizes (report in Methods) --\n")
+cat("  3a simple  (hemisphere) :", nrow(con_hsm), "\n")
+cat("  3a interaction          :", nrow(int_hsm), "\n")
+cat("  3b simple  (posture)    :", nrow(con_spm), "\n")
+cat("  3b interaction          :", nrow(int_spm), "\n")
+cat("  Tukey not applicable to hemisphere: only 2 levels.\n\n")
 
 # =============================================================================
 # 5. GRAPHICAL DIAGNOSTICS
@@ -545,7 +371,6 @@ for (g in c("muscle", "hemisphere", "state", "posture")) {
               g, lv$`F value`[1], lv$`Pr(>F)`[1]))
 }
 
-
 # ---- Residuals per subject -------------------------------------------------
 # A subject whose mean residual is far from 0, or whose SD is much larger than
 # the others, is poorly fitted and may be driving the group-level result.
@@ -603,113 +428,3 @@ print(VarCorr(mod))
 # If convergence is doubtful, refit with every available optimiser: the fixed
 # effects should be essentially identical across all of them.
 # print(summary(allFit(mod)))
-
-
-# =============================================================================
-# END OF SCRIPT
-#
-# Reporting reminders:
-#  1. FULL_DF = FALSE -> contrasts are asymptotic. Report z, not t, and state
-#     that Satterthwaite df were unavailable because n exceeded the lmerTest
-#     limit.
-#  2. State the averaging explicitly: hemispheric contrasts are averaged over
-#     posture; posture contrasts are averaged over hemisphere.
-#  3. State the adjustment for each family: int_hsm and con_hsm carry an
-#     explicit Holm column; con_spm and int_spm are Holm-adjusted by emmeans
-#     within each `by` group.
-#  4. Claims about a change in asymmetry rest on int_hsm, not on a comparison
-#     of two cell-wise p-values. con_hsm is descriptive.
-# =============================================================================
-
-'''
-TO-DO list:
-
-
-2. Problema 2 — Estrutura aleatória incompleta
-
-Diagnóstico. Só hemisphere tem slope aleatório. Por isso hemisphere é testado com 13 df e 
-todo o resto com 9718 df — ou seja, state, posture e todas as interações são testadas contra
- variabilidade de trial, ignorando que existem apenas 14 unidades independentes.
--> Checar se a comparação de modelos não verificou isso.
-Regra: adote o modelo mais complexo que (i) converge, (ii) não é singular, (iii) melhora o LRT.
-
-
-ctrl <- lmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5))
-FORM  <- log_mep ~ hemisphere * state * posture * muscle
-
-# M0: atual (referencia)
-m0 <- lmer(update(FORM, . ~ . + (1 + hemisphere | subject)),
-           data = dat_clean, REML = TRUE, control = ctrl)
-
-# M1: + state
-m1 <- lmer(update(FORM, . ~ . + (1 + hemisphere + state || subject)),
-           data = dat_clean, REML = TRUE, control = ctrl)
-
-# M2: + posture  <- minimo necessario para responder Q2 honestamente
-m2 <- lmer(update(FORM, . ~ . + (1 + hemisphere + state + posture || subject)),
-           data = dat_clean, REML = TRUE, control = ctrl)
-
-# M3: + muscle (14 sujeitos podem nao sustentar; teste)
-m3 <- lmer(update(FORM, . ~ . + (1 + hemisphere + state + posture + muscle || subject)),
-           data = dat_clean, REML = TRUE, control = ctrl)
-
-anova(m0, m1, m2, m3, refit = FALSE)   # LRT em REML: valido para efeitos aleatorios
-
-sapply(list(m0 = m0, m1 = m1, m2 = m2, m3 = m3), isSingular, tol = 1e-4)
-
-
-3. Problema 4 — weights nas médias marginais
-
-Diagnóstico. Seu desenho é desbalanceado (right 896 vs. left 802 em repouso; 0=572, N45=563, P45=563). O default weights = "equal" do emmeans para fatores... na verdade o default é "equal" para ~ factor, mas não é garantido em todas as chamadas com by. Torne explícito para eliminar a ambiguidade:
-r
-
-EMM_ARGS <- list(weights = "equal")   # medias do DESENHO, nao ponderadas por n
-
-Aplique em todas as chamadas:
-r
-
-emm_hsm <- emmeans(mod, ~ hemisphere | muscle * state, weights = "equal")
-emm_spm <- emmeans(mod, ~ posture    | state * muscle, weights = "equal")
-
-4. Problema 6 — Falta a resposta marginal de cada pergunta
-
-Diagnóstico. Você nunca reporta o efeito global de hemisfério nem de postura como contraste com razão e IC.
-
-Correção:
-r
-
-# Q1: efeito global de hemisferio
-con_h_main <- contrast(emmeans(mod, ~ hemisphere, weights = "equal"),
-                       "pairwise", adjust = "none") |>
-  tidy_emm() |> add_ratio()
-
-# Q2: efeito global de postura
-con_p_main <- contrast(emmeans(mod, ~ posture, weights = "equal"),
-                       "revpairwise", adjust = "holm") |>
-  tidy_emm() |> add_ratio()
-
-# Mapa dos moderadores: responde diretamente "depende de outro fator?"
-jt <- joint_tests(mod) |> as_tibble()
-cat("\n== Moderadores de HEMISPHERE ==\n"); print(filter(jt, grepl("hemisphere", `model term`)))
-cat("\n== Moderadores de POSTURE ==\n");    print(filter(jt, grepl("posture",    `model term`)))
-
-5. Problema 8 — Unidade errada (mV → µV)
-
-Problema 9 — Levene aplicado ao objeto errado
-
-Diagnóstico. leveneTest(res ~ dat[[g]]) usa dat, mas os resíduos vêm do modelo ajustado em dat_clean. Após a exclusão do problema 1, os comprimentos não vão bater (ou pior, vão bater por acidente e alinhar errado).
-
-Correção:
-r
-
-DAT_FIT <- model.frame(mod)          # exatamente as linhas usadas no fit
-res     <- residuals(mod)
-
-for (g in c("muscle", "hemisphere", "state", "posture")) {
-  lv <- car::leveneTest(res ~ DAT_FIT[[g]])
-  cat(sprintf("  %-11s F = %6.2f, p = %.4f\n", g, lv$`F value`[1], lv$`Pr(>F)`[1]))
-}
-
-O mesmo vale para o resumo de resíduos por sujeito e a tabela de resíduos padronizados — use DAT_FIT, nunca dat.
-
-APÓS ISSO, CHECAR NOVAMENTE A ROTINA E OS DADOS.

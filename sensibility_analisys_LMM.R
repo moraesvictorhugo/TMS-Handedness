@@ -1,0 +1,1 @@
+## Comparar modelo escolhido x modelo apenas com intercepto voluntário x anova agregada e ver se o efeito hemisfério x status se mantém
