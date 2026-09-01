@@ -11,4 +11,5 @@ dependencies = [
     "scipy",
     "matplotlib",
     "seaborn>=0.13.2",
+    "odfpy>=1.4.1",
 ]
