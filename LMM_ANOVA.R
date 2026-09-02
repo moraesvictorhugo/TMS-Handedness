@@ -1,5 +1,5 @@
 # =============================================================================
-# MEP amplitude ~ hemisphere x state x posture x muscle
+# MEP amplitude ~ hemisphere x condition x posture x muscle
 #
 # Linear mixed-effects model fitted on the log scale, with planned post-hoc
 # contrasts and full model diagnostics. Figures are produced by a separate
@@ -7,10 +7,9 @@
 #
 # Project : TMS-Handedness
 # Response: log(MEP amplitude)
-# Design  : 2 (hemisphere) x 2 (state) x 3 (posture) x 3 (muscle), all within-subject
+# Design  : 2 (hemisphere) x 2 (condition) x 3 (posture) x 3 (muscle), all within-subject
 # n       : 9780 trials from 14 participants
 # =============================================================================
-
 
 # =============================================================================
 # 0. SETUP
@@ -26,23 +25,12 @@ library(performance)   # check_model() and numeric diagnostics
 library(see)           # plotting backend for performance
 library(car)           # Levene's test
 
-
 # ---- Global switches --------------------------------------------------------
 # FULL_DF    TRUE  -> force Satterthwaite df despite n > 3000 (slow, memory-heavy)
 #            FALSE -> accept asymptotic z-tests (report z, not t, in the paper)
 FULL_DF <- FALSE
 
 # ---- emmeans degrees-of-freedom policy --------------------------------------
-# With n = 9780 (> 3000) emmeans prints a Note and falls back to asymptotic (z)
-# tests, reporting "Degrees-of-freedom method: asymptotic". Passing
-# lmer.df = "satterthwaite" in that situation has NO effect, so the choice is
-# made explicit here ONCE and never overridden further down. Do not call
-# emm_options() again below: doing so would silently give different sections
-# different df methods.
-#
-# CONSEQUENCE OF FULL_DF = FALSE: all contrast statistics are z, and the
-# confidence intervals are marginally narrower than their finite-df equivalents.
-# The manuscript must report z and state why df are unavailable.
 if (FULL_DF) {
   emm_options(lmerTest.limit = 12000, pbkrtest.limit = 12000)
   message("emmeans: Satterthwaite df enabled (expect long runtime).")
@@ -52,18 +40,11 @@ if (FULL_DF) {
 
 # ---- Contrast coding -------------------------------------------------------
 # Sum-to-zero (orthogonal) contrasts make the Type III ANOVA interpretable:
-# each main effect is tested averaged over the other factors.
-# MUST be set BEFORE fitting the model.
 options(contrasts = c("contr.sum", "contr.poly"))
 options(scipen = 999)   # force decimal notation in printed p-values
 
 # ---- Helpers ---------------------------------------------------------------
-
-# emmeans names the CI columns lower.CL/upper.CL with finite df, but
-# asymp.LCL/asymp.UCL when df are infinite -> normalise both cases.
-# Returns a tibble so that print(n = Inf) works downstream.
-# NOTE: summary(infer = TRUE) is called here, so passing infer = c(TRUE, TRUE)
-# to contrast() is redundant and is omitted everywhere below.
+# What it does???
 tidy_emm <- function(x) {
   x |>
     summary(infer = TRUE) |>
@@ -149,8 +130,8 @@ cat(sprintf("\nn = %d trials from %d participants\n",
 # =============================================================================
 
 mod <- lmer(
-  log_mep ~ hemisphere * state * posture * muscle +
-    (1 + hemisphere * state + muscle + posture | subject),
+  log_mep ~ hemisphere * condition * posture * muscle +
+    (1 + hemisphere + condition + posture + muscle | subject),
   data    = dat,
   REML    = TRUE,                                # unbiased variance components
   control = lmerControl(optimizer = "bobyqa",    # more stable than the default
@@ -160,7 +141,6 @@ mod <- lmer(
 # Fail loudly rather than reporting a degenerate fit by accident.
 if (isSingular(mod)) {
   warning("SINGULAR FIT: the random structure is too rich for 14 subjects. ",
-          "Refit with (1 + hemisphere | subject) before reporting anything.",
           call. = FALSE)
 }
 

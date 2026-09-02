@@ -75,7 +75,7 @@ stopifnot(!any(is.na(dat$posture)))
 # =============================================================================
 
 FORM <- log_mep ~ hemisphere * state * posture * muscle +
-  (1 + hemisphere * state + muscle + posture | subject)
+  (1 + hemisphere + state + muscle + posture | subject)
 
 if (file.exists(MOD_CACHE)) {
   mod <- readRDS(MOD_CACHE)
