@@ -1,4 +1,4 @@
-subject,hemisphere,type,condition,muscle,trial,MEP_amplitude
+subject,hemisphere,condition,posture,muscle,trial,MEP_amplitude
 1,HD,C,0,FCR,1,2835.68227993055
 1,HD,C,0,ECR,1,4879.52679877376
 1,HD,C,0,FPB,1,8286.31929691336
