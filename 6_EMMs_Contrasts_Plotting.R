@@ -40,8 +40,11 @@ fmt_ci <- function(lo, hi, digits = 2) {
 options(contrasts = c("contr.sum", "contr.poly"))
 options(scipen = 999)
 
-# Asymptotic z tests, matching the inference script (n = 9780 > default limit)
-emm_options(lmerTest.limit = 0, pbkrtest.limit = 0)
+# Satterthwaite df (finite), matching the inference script:
+# n = 9780 exceeds the emmeans default limit (3000), so the limits are raised
+# to keep t/F tests with finite df (required for eta squared) instead of
+# falling back to asymptotic z / chi-square tests.
+emm_options(lmerTest.limit = 12000, pbkrtest.limit = 12000, lmer.df = "satterthwaite")
 
 theme_set(theme_classic(base_size = 9))
 
