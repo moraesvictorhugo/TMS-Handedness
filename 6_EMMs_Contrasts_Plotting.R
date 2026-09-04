@@ -81,6 +81,7 @@ add_ratio <- function(x) {
 
 fmt_p <- function(p) format.pval(p, digits = 2, eps = 0.001)
 
+
 # =============================================================================
 # 1. DATA AND MODEL
 # =============================================================================
@@ -105,48 +106,29 @@ mod <- lmer(log_mep ~ hemisphere * condition * posture * muscle +
             control = lmerControl(optimizer = "bobyqa",
                                   optCtrl = list(maxfun = 2e5)))
 
-# =============================================================================
-# 2. EMMs and Contrasts
-# =============================================================================
 
-# ---- Posture ----------------------------------------------------------------
+# #############################################################################
+# #############################################################################
+# ##                                                                         ##
+# ##   ANALYSIS A — HEMISPHERE x CONDITION, per muscle                        ##
+# ##                                                                         ##
+# #############################################################################
+# #############################################################################
 
-# Estimated marginal means for condition x posture, per muscle
-emm_sp <- emmeans(mod, ~ condition * posture | muscle) |>
-  tidy_emm() |>
-  mutate(mep = exp(emmean), lo = exp(lower), hi = exp(upper))
+# -----------------------------------------------------------------------------
+# A.1 ESTIMATED MARGINAL MEANS
+# Hemisphere x condition, per muscle (back-transformed to μV)
+# -----------------------------------------------------------------------------
 
-# Posture pairwise contrasts within each condition x muscle cell
-# (P45-0, 0-N45, P45-N45); Holm-corrected across all 18 contrasts
-con_spm <- contrast(emmeans(mod, ~ posture | condition * muscle),
-                    method = "revpairwise", adjust = "none") |>
-  tidy_emm() |>
-  add_ratio() |>
-  mutate(p_holm = p.adjust(p.value, method = "holm"))
-
-# Condition x posture interaction (difference of posture effects between
-# contraction and rest), per muscle; RR = ratio of ratios; Holm across 9
-int_spm <- contrast(emmeans(mod, ~ condition * posture | muscle),
-                    interaction = c("revpairwise", "revpairwise"),
-                    adjust = "none") |>
-  tidy_emm() |>
-  add_ratio() |>
-  mutate(p_holm = p.adjust(p.value, method = "holm"))
-
-# Per-subject geometric means (observed data behind the estimates)
-d_subj_sp <- dat |>
-  group_by(subject, muscle, posture, condition) |>
-  summarise(mep = exp(mean(log_mep)), .groups = "drop")
-
-# ---- Hemisphere -------------------------------------------------------------
-
-## Result 1
-# Estimated marginal means for hemisphere x condition, per muscle
 emm_hs <- emmeans(mod, ~ hemisphere * condition | muscle) |>
   tidy_emm() |>
   mutate(mep = exp(emmean), lo = exp(lower), hi = exp(upper))
 
+# -----------------------------------------------------------------------------
+# A.2 CONTRASTS
 # Hemisphere x condition interaction, per muscle; Holm across 3
+# -----------------------------------------------------------------------------
+
 int_hsm <- contrast(emmeans(mod, ~ hemisphere * condition | muscle),
                     interaction = c("pairwise", "revpairwise"),
                     adjust = "none") |>
@@ -154,20 +136,18 @@ int_hsm <- contrast(emmeans(mod, ~ hemisphere * condition | muscle),
   add_ratio() |>
   mutate(p_holm = p.adjust(p.value, method = "holm"))
 
-## Auxiliary measures for plots
-
+# -----------------------------------------------------------------------------
+# A.3 AUXILIARY DATA FOR PLOTS
 # Per-subject geometric means (observed data behind the estimates)
+# -----------------------------------------------------------------------------
+
 d_subj_hs <- dat |>
   group_by(subject, muscle, hemisphere, condition) |>
   summarise(mep = exp(mean(log_mep)), .groups = "drop")
 
-# =============================================================================
-# 3. REPORT TABLES — EMMs and Contrasts
-# =============================================================================
-
 # -----------------------------------------------------------------------------
-# 3.1 EMM TABLE — Hemisphere x Condition, per muscle
-# (back-transformed MEP amplitude, μV, with 95% CI)
+# A.4 REPORT TABLE — EMMs
+# Hemisphere x condition, per muscle (MEP amplitude, μV, with 95% CI)
 # -----------------------------------------------------------------------------
 
 tab_emm_hs <- emm_hs |>
@@ -184,64 +164,8 @@ save_table(tab_emm_hs, "table1_emm_hemisphere_condition.md",
           caption = "Estimated marginal means: hemisphere x condition, per muscle")
 
 # -----------------------------------------------------------------------------
-# 3.2 EMM TABLE — Condition x Posture, per muscle
-# (back-transformed MEP amplitude, μV, with 95% CI)
-# -----------------------------------------------------------------------------
-
-tab_emm_sp <- emm_sp |>
-  transmute(
-    Muscle     = muscle,
-    Condition  = condition,
-    Posture    = posture,
-    `MEP (µV)` = round(mep, 2),
-    `95% CI`   = fmt_ci(lo, hi)
-  ) |>
-  arrange(Muscle, Condition, Posture)
-
-save_table(tab_emm_sp, "table2_emm_condition_posture.md",
-          caption = "Estimated marginal means: condition x posture, per muscle")
-
-# -----------------------------------------------------------------------------
-# 3.3 CONTRAST TABLE — Posture pairwise contrasts, per condition x muscle
-# (ratio, 95% CI, unadjusted p, Holm-adjusted p across 18 contrasts)
-# -----------------------------------------------------------------------------
-
-tab_con_spm <- con_spm |>
-  transmute(
-    Muscle      = muscle,
-    Condition   = condition,
-    Contrast    = contrast,
-    `Ratio`     = round(ratio, 2),
-    `95% CI`    = fmt_ci(ratio_lo, ratio_hi),
-    `p`         = fmt_p(p.value),
-    `Holm p`    = fmt_p(p_holm)
-  ) |>
-  arrange(Muscle, Condition, Contrast)
-
-save_table(tab_con_spm, "table3_posture_contrasts.md",
-          caption = "Posture pairwise contrasts (revpairwise) within condition x muscle; Holm-adjusted across 18 contrasts")
-
-# -----------------------------------------------------------------------------
-# 3.4 CONTRAST TABLE — Condition x Posture interaction, per muscle
-# (ratio of ratios, 95% CI, unadjusted p, Holm-adjusted p across 9 contrasts)
-# -----------------------------------------------------------------------------
-
-tab_int_spm <- int_spm |>
-  transmute(
-    Muscle       = muscle,
-    `Posture pair` = posture_revpairwise,
-    `RR`         = round(ratio, 2),
-    `95% CI`     = fmt_ci(ratio_lo, ratio_hi),
-    `p`          = fmt_p(p.value),
-    `Holm p`     = fmt_p(p_holm)
-  ) |>
-  arrange(Muscle, `Posture pair`)
-
-save_table(tab_int_spm, "table4_interaction_condition_posture.md",
-          caption = "Condition x posture interaction (ratio of ratios), per muscle; Holm-adjusted across 9 contrasts")
-
-# -----------------------------------------------------------------------------
-# 3.5 CONTRAST TABLE — Hemisphere x Condition interaction, per muscle
+# A.5 REPORT TABLE — CONTRASTS
+# Hemisphere x condition interaction, per muscle
 # (ratio of ratios, 95% CI, unadjusted p, Holm-adjusted p across 3 contrasts)
 # -----------------------------------------------------------------------------
 
@@ -258,9 +182,9 @@ tab_int_hsm <- int_hsm |>
 save_table(tab_int_hsm, "table5_interaction_hemisphere_condition.md",
           caption = "Hemisphere x condition interaction (ratio of ratios), per muscle; Holm-adjusted across 3 contrasts")
 
-# =============================================================================
-# 4. FIGURE — HEMISPHERE x CONDITION, all muscles
-# =============================================================================
+# -----------------------------------------------------------------------------
+# A.6 FIGURE — overview across all muscles
+# -----------------------------------------------------------------------------
 
 p_hs <- ggplot(emm_hs, aes(x = condition, y = mep,
                            colour = hemisphere, group = hemisphere)) +
@@ -280,9 +204,9 @@ p_hs <- ggplot(emm_hs, aes(x = condition, y = mep,
 
 save_fig(p_hs, "fig3_hemisphere_all_muscles.png", width = 9, height = 4)
 
-# =============================================================================
-# 5. FIGURE — FPB HEMISPHERE x CONDITION
-# =============================================================================
+# -----------------------------------------------------------------------------
+# A.7 FIGURE — FPB focus (panel A) + interaction forest (panel B)
+# -----------------------------------------------------------------------------
 
 d_fpb      <- filter(emm_hs,    muscle == "FPB")
 d_subj_fpb <- filter(d_subj_hs, muscle == "FPB")
@@ -326,9 +250,116 @@ fig2 <- (p_fpb / p_int_hsm) +
 
 save_fig(fig2, "fig2_hemisphere.png", width = 6, height = 7.5)
 
-# =============================================================================
-# 6. FIGURE — POSTURE x CONDITION x MUSCLE
-# =============================================================================
+
+# #############################################################################
+# #############################################################################
+# ##                                                                         ##
+# ##   ANALYSIS B — CONDITION x POSTURE, per muscle                          ##
+# ##                                                                         ##
+# #############################################################################
+# #############################################################################
+
+# -----------------------------------------------------------------------------
+# B.1 ESTIMATED MARGINAL MEANS
+# Condition x posture, per muscle (back-transformed to μV)
+# -----------------------------------------------------------------------------
+
+emm_sp <- emmeans(mod, ~ condition * posture | muscle) |>
+  tidy_emm() |>
+  mutate(mep = exp(emmean), lo = exp(lower), hi = exp(upper))
+
+# -----------------------------------------------------------------------------
+# B.2 CONTRASTS
+# (a) Posture pairwise contrasts within each condition x muscle cell
+#     (P45-0, 0-N45, P45-N45); Holm-corrected across all 18 contrasts
+# (b) Condition x posture interaction (difference of posture effects between
+#     contraction and rest), per muscle; RR = ratio of ratios; Holm across 9
+# -----------------------------------------------------------------------------
+
+con_spm <- contrast(emmeans(mod, ~ posture | condition * muscle),
+                    method = "revpairwise", adjust = "none") |>
+  tidy_emm() |>
+  add_ratio() |>
+  mutate(p_holm = p.adjust(p.value, method = "holm"))
+
+int_spm <- contrast(emmeans(mod, ~ condition * posture | muscle),
+                    interaction = c("revpairwise", "revpairwise"),
+                    adjust = "none") |>
+  tidy_emm() |>
+  add_ratio() |>
+  mutate(p_holm = p.adjust(p.value, method = "holm"))
+
+# -----------------------------------------------------------------------------
+# B.3 AUXILIARY DATA FOR PLOTS
+# Per-subject geometric means (observed data behind the estimates)
+# -----------------------------------------------------------------------------
+
+d_subj_sp <- dat |>
+  group_by(subject, muscle, posture, condition) |>
+  summarise(mep = exp(mean(log_mep)), .groups = "drop")
+
+# -----------------------------------------------------------------------------
+# B.4 REPORT TABLE — EMMs
+# Condition x posture, per muscle (MEP amplitude, μV, with 95% CI)
+# -----------------------------------------------------------------------------
+
+tab_emm_sp <- emm_sp |>
+  transmute(
+    Muscle     = muscle,
+    Condition  = condition,
+    Posture    = posture,
+    `MEP (µV)` = round(mep, 2),
+    `95% CI`   = fmt_ci(lo, hi)
+  ) |>
+  arrange(Muscle, Condition, Posture)
+
+save_table(tab_emm_sp, "table2_emm_condition_posture.md",
+          caption = "Estimated marginal means: condition x posture, per muscle")
+
+# -----------------------------------------------------------------------------
+# B.5 REPORT TABLE — CONTRASTS (simple effects)
+# Posture pairwise contrasts, per condition x muscle
+# (ratio, 95% CI, unadjusted p, Holm-adjusted p across 18 contrasts)
+# -----------------------------------------------------------------------------
+
+tab_con_spm <- con_spm |>
+  transmute(
+    Muscle      = muscle,
+    Condition   = condition,
+    Contrast    = contrast,
+    `Ratio`     = round(ratio, 2),
+    `95% CI`    = fmt_ci(ratio_lo, ratio_hi),
+    `p`         = fmt_p(p.value),
+    `Holm p`    = fmt_p(p_holm)
+  ) |>
+  arrange(Muscle, Condition, Contrast)
+
+save_table(tab_con_spm, "table3_posture_contrasts.md",
+          caption = "Posture pairwise contrasts (revpairwise) within condition x muscle; Holm-adjusted across 18 contrasts")
+
+# -----------------------------------------------------------------------------
+# B.6 REPORT TABLE — CONTRASTS (interaction)
+# Condition x posture interaction, per muscle
+# (ratio of ratios, 95% CI, unadjusted p, Holm-adjusted p across 9 contrasts)
+# -----------------------------------------------------------------------------
+
+tab_int_spm <- int_spm |>
+  transmute(
+    Muscle       = muscle,
+    `Posture pair` = posture_revpairwise,
+    `RR`         = round(ratio, 2),
+    `95% CI`     = fmt_ci(ratio_lo, ratio_hi),
+    `p`          = fmt_p(p.value),
+    `Holm p`     = fmt_p(p_holm)
+  ) |>
+  arrange(Muscle, `Posture pair`)
+
+save_table(tab_int_spm, "table4_interaction_condition_posture.md",
+          caption = "Condition x posture interaction (ratio of ratios), per muscle; Holm-adjusted across 9 contrasts")
+
+# -----------------------------------------------------------------------------
+# B.7 FIGURE — EMMs (panel A) + interaction forest (panel B)
+# -----------------------------------------------------------------------------
 
 p_spm <- ggplot(emm_sp, aes(x = posture, y = mep,
                             colour = condition, group = condition)) +
@@ -371,22 +402,3 @@ fig1 <- (p_spm / p_int_spm) +
   plot_annotation(tag_levels = "A")
 
 save_fig(fig1, "fig1_posture.png", width = 9, height = 7.6)
-
-# =============================================================================
-# 7. SUPPLEMENTARY — all posture contrasts
-# =============================================================================
-
-p_con_spm <- ggplot(con_spm, aes(x = ratio, y = contrast, colour = condition)) +
-  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey40") +
-  geom_errorbar(aes(xmin = ratio_lo, xmax = ratio_hi),
-                orientation = "y", width = 0.12, linewidth = 0.6,
-                position = DODGE_WIDE) +
-  geom_point(size = 2.8, position = DODGE_WIDE) +
-  facet_wrap(~ muscle) +
-  scale_x_log10() +
-  scale_colour_manual(values = COND_COLS, name = "Condition") +
-  labs(x = "MEP ratio between postures (log scale)", y = "Posture contrast",
-       title    = "Posture contrasts within each condition and muscle",
-       subtitle = "Unadjusted 95% CI; p-values Holm-corrected across all 18 contrasts")
-
-save_fig(p_con_spm, "figS1_posture_contrasts.png", width = 9, height = 3.8)
