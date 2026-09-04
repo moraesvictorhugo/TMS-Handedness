@@ -137,6 +137,7 @@ d_subj_sp <- dat |>
 
 # ---- Hemisphere -------------------------------------------------------------
 
+## Result 1
 # Estimated marginal means for hemisphere x condition, per muscle
 emm_hs <- emmeans(mod, ~ hemisphere * condition | muscle) |>
   tidy_emm() |>
@@ -149,6 +150,8 @@ int_hsm <- contrast(emmeans(mod, ~ hemisphere * condition | muscle),
   tidy_emm() |>
   add_ratio() |>
   mutate(p_holm = p.adjust(p.value, method = "holm"))
+
+## Auxiliary measures for plots
 
 # Per-subject geometric means (observed data behind the estimates)
 d_subj_hs <- dat |>
