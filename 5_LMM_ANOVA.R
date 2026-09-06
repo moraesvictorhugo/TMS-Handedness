@@ -80,9 +80,9 @@ if (isSingular(mod)) {
 # from it — don't interpret them directly; use the post-hoc contrast script.
 # NOTE: with n > lmerTest.limit (3000), summary() reports z and anova() reports
 # chi-square (asymptotic), not t/F, unless FULL_DF is TRUE above.
-summary(mod)
+summary(mod, ddf = "Satterthwaite")
 
-av3 <- anova(mod, type = 3)
+av3 <- anova(mod, type = 3, ddf = "Satterthwaite")
 
 cat("\n-- Type III ANOVA --\n")
 print(av3)
