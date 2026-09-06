@@ -3,6 +3,7 @@
 # Standalone: fits the model and plots figures tied to reported findings.
 # =============================================================================
 
+# --- Packages
 library(readr)
 library(dplyr)
 library(tibble)
@@ -13,6 +14,7 @@ library(ggplot2)
 library(patchwork)
 library(knitr)
 
+# --- Output switches: when TRUE, figures/tables are written to disk (dirs created on demand)
 SAVE_FIGS <- FALSE
 FIG_DIR   <- "figs"
 SAVE_TABLES <- FALSE
@@ -20,7 +22,7 @@ TABLE_DIR   <- "tables"
 if (SAVE_FIGS) dir.create(FIG_DIR, showWarnings = FALSE, recursive = TRUE)
 if (SAVE_TABLES) dir.create(TABLE_DIR, showWarnings = FALSE, recursive = TRUE)
 
-# Helper for tables
+# Prints a data frame as a markdown table and optionally saves it to TABLE_DIR
 save_table <- function(df, name, caption = NULL, digits = 2) {
   tbl <- kable(df, format = "markdown", digits = digits, caption = caption)
   print(tbl)
@@ -37,6 +39,8 @@ fmt_ci <- function(lo, hi, digits = 2) {
   sprintf("%.*f – %.*f", digits, lo, digits, hi)
 }
 
+# --- Global options: sum-to-zero contrasts (Type III style effects) and no
+#     scientific notation in printed output
 options(contrasts = c("contr.sum", "contr.poly"))
 options(scipen = 999)
 
@@ -46,16 +50,20 @@ options(scipen = 999)
 # falling back to asymptotic z / chi-square tests.
 emm_options(lmerTest.limit = 12000, pbkrtest.limit = 12000, lmer.df = "satterthwaite")
 
+# --- Plot defaults: minimal theme sized for publication figures
 theme_set(theme_classic(base_size = 9))
 
+# --- Fixed palettes so each factor level keeps the same color across all figures
 HEMI_COLS   <- c(right = "#2b6cb0", left        = "#c53030")
 COND_COLS   <- c(rest  = "#4c6ef5", contraction = "#e8590c")
 MUSCLE_COLS <- c(FCR   = "#2b6cb0", ECR         = "#2f855a", FPB = "#c53030")
 
+# --- Shared dodging/annotation settings to keep panels visually consistent
 DODGE      <- position_dodge(width = 0.14)
 DODGE_WIDE <- position_dodge(width = 0.50)
 ANNOT_SIZE <- 2.6
 
+# --- Prints a ggplot object and optionally exports it at print resolution
 save_fig <- function(plot, name, width = 7.2, height = 5, dpi = 600) {
   print(plot)
   if (SAVE_FIGS) {
@@ -65,6 +73,8 @@ save_fig <- function(plot, name, width = 7.2, height = 5, dpi = 600) {
   invisible(plot)
 }
 
+# --- Converts an emmeans object to a tidy tibble with CIs/p-values,
+#     standardizing CI column names (t-based or asymptotic) to lower/upper
 tidy_emm <- function(x) {
   x |>
     summary(infer = TRUE) |>
@@ -73,14 +83,15 @@ tidy_emm <- function(x) {
     rename_with(~ "upper", matches("^(upper\\.CL|asymp\\.UCL)$"))
 }
 
+# --- Back-transforms log-scale estimates/CIs into multiplicative ratios (fold-changes)
 add_ratio <- function(x) {
   x |> mutate(ratio    = exp(estimate),
               ratio_lo = exp(lower),
               ratio_hi = exp(upper))
 }
 
+# --- Formats p-values, collapsing anything below 0.001 to "<0.001"
 fmt_p <- function(p) format.pval(p, digits = 2, eps = 0.001)
-
 
 # =============================================================================
 # 1. DATA AND MODEL
