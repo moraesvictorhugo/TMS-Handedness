@@ -51,7 +51,7 @@ options(scipen = 999)
 emm_options(lmerTest.limit = 12000, pbkrtest.limit = 12000, lmer.df = "satterthwaite")
 
 # --- Plot defaults: minimal theme sized for publication figures
-theme_set(theme_classic(base_size = 9))
+theme_set(theme_classic(base_size = 11))
 
 # --- Fixed palettes so each factor level keeps the same color across all figures
 HEMI_COLS   <- c(right = "#2b6cb0", left        = "#c53030")
@@ -61,7 +61,7 @@ MUSCLE_COLS <- c(FCR   = "#2b6cb0", ECR         = "#2f855a", FPB = "#c53030")
 # --- Shared dodging/annotation settings to keep panels visually consistent
 DODGE      <- position_dodge(width = 0.14)
 DODGE_WIDE <- position_dodge(width = 0.50)
-ANNOT_SIZE <- 2.6
+ANNOT_SIZE <- 2.5
 
 # --- Prints a ggplot object and optionally exports it at print resolution
 save_fig <- function(plot, name, width = 7.2, height = 5, dpi = 600) {
@@ -175,6 +175,49 @@ save_table(tab_emm_hs, "table1_emm_hemisphere_condition.md",
           caption = "Estimated marginal means: hemisphere x condition, per muscle")
 
 # -----------------------------------------------------------------------------
+# A.6 SIMPLE EFFECTS
+# Hemisphere within each condition, per muscle; Holm across the 2 conditions
+# within each muscle. Levels are c("right", "left"), so "pairwise" yields
+# right - left, i.e. the ratio right/left after back-transformation.
+# -----------------------------------------------------------------------------
+
+simple_hs <- contrast(emmeans(mod, ~ hemisphere | condition * muscle),
+                      method = "pairwise",
+                      adjust = "none") |>
+  tidy_emm() |>
+  add_ratio() |>
+  group_by(muscle) |>
+  mutate(p_holm = p.adjust(p.value, method = "holm")) |>
+  ungroup() |>
+  mutate(
+    pct_change = (ratio - 1) * 100,
+    direction  = ifelse(ratio > 1, "right > left", "left > right"),
+    pct_larger = ifelse(ratio > 1, (ratio - 1) * 100, (1 / ratio - 1) * 100)
+  )
+
+# -----------------------------------------------------------------------------
+# A.7 REPORT TABLE — SIMPLE EFFECTS
+# Hemisphere within each condition, per muscle
+# (ratio right/left, 95% CI, unadjusted p, Holm-adjusted p across 2 contrasts)
+# -----------------------------------------------------------------------------
+
+tab_simple_hs <- simple_hs |>
+  transmute(
+    Muscle         = muscle,
+    Condition      = condition,
+    `Ratio (R/L)`  = round(ratio, 2),
+    `95% CI`       = fmt_ci(ratio_lo, ratio_hi),
+    Direction      = direction,
+    `% larger`     = sprintf("%.1f%%", pct_larger),
+    `p`            = fmt_p(p.value),
+    `Holm p`       = fmt_p(p_holm)
+  ) |>
+  arrange(Muscle, Condition)
+
+save_table(tab_simple_hs, "table6_simple_effects_hemisphere.md",
+           caption = "Simple effects of hemisphere within each condition, per muscle (ratio right/left)")
+
+# -----------------------------------------------------------------------------
 # A.5 REPORT TABLE — CONTRASTS
 # Hemisphere x condition interaction, per muscle
 # (ratio of ratios, 95% CI, unadjusted p, Holm-adjusted p across 3 contrasts)
@@ -259,13 +302,321 @@ fig2 <- (p_fpb / p_int_hsm) +
   plot_layout(heights = c(2, 1)) +
   plot_annotation(tag_levels = "A")
 
+save_fig(fig2, "fig4_hemisphere.png", width = 6, height = 7.5)
+
+# -----------------------------------------------------------------------------
+# A.8 FIGURE — FPB focus (panel A) + interaction forest (panel B)
+# Panel A annotates the right/left ratio within each condition so the reversal
+# is explicit despite the large main effect of condition compressing the axis.
+# -----------------------------------------------------------------------------
+
+d_fpb      <- filter(emm_hs,    muscle == "FPB")
+d_subj_fpb <- filter(d_subj_hs, muscle == "FPB")
+
+rr_fpb   <- filter(int_hsm, muscle == "FPB")
+rr_label <- sprintf("hemisphere x condition: RR = %.2f [%.2f, %.2f], Holm p = %s",
+                    rr_fpb$ratio, rr_fpb$ratio_lo, rr_fpb$ratio_hi,
+                    fmt_p(rr_fpb$p_holm))
+
+# Right/left ratio per condition, positioned above the tallest CI of each condition
+ann_fpb <- simple_hs |>
+  filter(muscle == "FPB") |>
+  left_join(d_fpb |>
+              group_by(condition) |>
+              summarise(y = max(hi), .groups = "drop"),
+            by = "condition") |>
+  mutate(label = sprintf("R/L = %.2f", ratio))
+
+p_fpb <- ggplot(d_fpb, aes(x = condition, y = mep,
+                           colour = hemisphere, group = hemisphere)) +
+  geom_line(data = d_subj_fpb, aes(group = interaction(subject, hemisphere)),
+            alpha = 0.18, linewidth = 0.4, position = DODGE) +
+  geom_point(data = d_subj_fpb, alpha = 0.25, size = 1.2, position = DODGE) +
+  geom_line(linewidth = 1.1, position = DODGE) +
+  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.08,
+                linewidth = 0.7, position = DODGE) +
+  geom_point(size = 3, position = DODGE) +
+  geom_text(data = ann_fpb, aes(x = condition, y = y, label = label),
+            inherit.aes = FALSE, vjust = -0.8, size = ANNOT_SIZE,
+            fontface = "bold") +
+  labs(x = "Condition", y = "MEP amplitude (μV, back-transformed)",
+       title    = "FPB: hemispheric asymmetry reverses with muscle condition",
+       subtitle = rr_label) +
+  scale_y_log10(labels = scales::comma,
+                expand = expansion(mult = c(0.05, 0.12))) +
+  scale_colour_manual(values = HEMI_COLS, name = "Hemisphere")
+
+p_int_hsm <- ggplot(int_hsm, aes(x = ratio, y = muscle, colour = muscle)) +
+  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey40") +
+  geom_errorbar(aes(xmin = ratio_lo, xmax = ratio_hi),
+                orientation = "y", width = 0.12, linewidth = 0.7) +
+  geom_point(size = 3.2) +
+  geom_text(aes(label = sprintf("RR = %.2f, p = %s", ratio, fmt_p(p_holm))),
+            vjust = -1.2, size = ANNOT_SIZE) +
+  scale_x_log10() +
+  scale_colour_manual(values = MUSCLE_COLS, guide = "none") +
+  labs(x = "Ratio of ratios: (right / left) contraction vs rest, log scale",
+       y = "Muscle",
+       title    = "The condition-dependent reversal is specific to FPB",
+       subtitle = "RR > 1 = rightward shift with contraction; unadjusted 95% CI, Holm p")
+
+fig2 <- (p_fpb / p_int_hsm) +
+  plot_layout(heights = c(2, 1)) +
+  plot_annotation(tag_levels = "A")
+
 save_fig(fig2, "fig2_hemisphere.png", width = 6, height = 7.5)
+
+# -----------------------------------------------------------------------------
+# A.9 FIGURE — FPB focus (A), simple effects (B), interaction forest (C)
+# -----------------------------------------------------------------------------
+
+d_fpb      <- filter(emm_hs,    muscle == "FPB")
+d_subj_fpb <- filter(d_subj_hs, muscle == "FPB")
+
+rr_fpb   <- filter(int_hsm, muscle == "FPB")
+rr_label <- sprintf("hemisphere x condition: RR = %.2f [%.2f, %.2f], Holm p = %s",
+                    rr_fpb$ratio, rr_fpb$ratio_lo, rr_fpb$ratio_hi,
+                    fmt_p(rr_fpb$p_holm))
+
+p_fpb <- ggplot(d_fpb, aes(x = condition, y = mep,
+                           colour = hemisphere, group = hemisphere)) +
+  geom_line(data = d_subj_fpb, aes(group = interaction(subject, hemisphere)),
+            alpha = 0.18, linewidth = 0.4, position = DODGE) +
+  geom_point(data = d_subj_fpb, alpha = 0.25, size = 1.2, position = DODGE) +
+  geom_line(linewidth = 1.1, position = DODGE) +
+  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.08,
+                linewidth = 0.7, position = DODGE) +
+  geom_point(size = 3, position = DODGE) +
+  labs(x = "Condition", y = "MEP amplitude (μV, back-transformed)",
+       title    = "FPB: hemispheric asymmetry reverses with muscle condition",
+       subtitle = rr_label) +
+  scale_y_log10() +
+  scale_colour_manual(values = HEMI_COLS, name = "Hemisphere")
+
+p_simple_fpb <- simple_hs |>
+  filter(muscle == "FPB") |>
+  ggplot(aes(x = ratio, y = condition, colour = condition)) +
+  geom_vline(xintercept = 1, linetype = "dashed", colour = "grey40") +
+  geom_errorbar(aes(xmin = ratio_lo, xmax = ratio_hi),
+                orientation = "y", width = 0.12, linewidth = 0.7) +
+  geom_point(size = 3.2) +
+  geom_text(aes(label = sprintf("%.0f%% %s", pct_larger, direction)),
+            vjust = -1.2, size = ANNOT_SIZE) +
+  scale_x_log10() +
+  scale_colour_manual(values = COND_COLS, guide = "none") +
+  labs(x = "Ratio right / left (log scale)", y = "Condition",
+       title    = "FPB: the reversal is a change of direction, not attenuation",
+       subtitle = "Unadjusted 95% CI; ratio < 1 = left > right")
+
+fig2 <- (p_fpb / p_simple_fpb / p_int_hsm) +
+  plot_layout(heights = c(2, 1, 1)) +
+  plot_annotation(tag_levels = "A")
+
+save_fig(fig2, "fig3_hemisphere.png", width = 6.5, height = 9)
+
+# #############################################################################
+# ##                                                                         ##
+# ##   ANALYSIS B — HEMISPHERE x CONDITION x POSTURE                         ##
+# ##                                                                         ##
+# #############################################################################
+
+# Canonical posture display order, used by every arrange() below.
+POSTURE_LEVELS <- c("N45", "0", "P45")
+
+# Shared reference grid: every contrast below is derived from this object, so
+# the weighting scheme is guaranteed identical across all tables.
+emm_hcp <- emmeans(mod, ~ hemisphere * condition * posture, weights = "equal")
+
+# -----------------------------------------------------------------------------
+# B.1 ESTIMATED MARGINAL MEANS
+# Hemisphere x condition, per posture (back-transformed to uV).
+# Descriptive anchor: gives the absolute scale the ratios below are built on.
+# -----------------------------------------------------------------------------
+
+emm_hc <- emm_hcp |>
+  tidy_emm() |>
+  mutate(
+    mep     = exp(emmean),
+    lo      = exp(lower),
+    hi      = exp(upper),
+    posture = factor(posture, levels = POSTURE_LEVELS)
+  )
+
+tab_emm_hc <- emm_hc |>
+  transmute(
+    Posture    = posture,
+    Hemisphere = hemisphere,
+    Condition  = condition,
+    `MEP (uV)` = round(mep, 2),
+    `95% CI`   = fmt_ci(lo, hi)
+  ) |>
+  arrange(Posture, Hemisphere, Condition)
+
+save_table(tab_emm_hc, "table7_emm_hemisphere_condition_posture.md",
+           caption = "Estimated marginal means: hemisphere x condition, per posture")
+
+# -----------------------------------------------------------------------------
+# B.1b AUXILIARY DATA FOR PLOTS
+# Per-subject geometric means (observed data behind the estimates).
+# -----------------------------------------------------------------------------
+
+d_subj_hc <- dat |>
+  group_by(subject, posture, hemisphere, condition) |>
+  summarise(mep = exp(mean(log_mep)), .groups = "drop") |>
+  mutate(posture = factor(posture, levels = POSTURE_LEVELS))
+
+# -----------------------------------------------------------------------------
+# B.2 HEMISPHERIC EFFECT PER CELL
+# Right vs. left within each condition x posture combination. Levels are
+# c("right", "left"), so "pairwise" yields right - left, i.e. the ratio
+# right/left after back-transformation.
+#
+# Between-subject variance does NOT cancel here (df2 ~ 13), so these CIs are
+# wide by construction. Reported to show the DIRECTION of lateralisation, not
+# as the inferential basis for the hypothesis. Holm across the 2 conditions
+# within each posture.
+# -----------------------------------------------------------------------------
+
+simple_hc <- contrast(emm_hcp,
+                      method = "pairwise",
+                      by     = c("condition", "posture"),
+                      adjust = "none") |>
+  tidy_emm() |>
+  add_ratio() |>
+  group_by(posture) |>
+  mutate(p_holm = p.adjust(p.value, method = "holm")) |>
+  ungroup() |>
+  mutate(
+    posture    = factor(posture, levels = POSTURE_LEVELS),
+    pct_change = (ratio - 1) * 100,
+    direction  = ifelse(ratio > 1, "right > left", "left > right"),
+    pct_larger = ifelse(ratio > 1, (ratio - 1) * 100, (1 / ratio - 1) * 100)
+  )
+
+tab_simple_hc <- simple_hc |>
+  transmute(
+    Posture       = posture,
+    Condition     = condition,
+    `Ratio (R/L)` = round(ratio, 2),
+    `95% CI`      = fmt_ci(ratio_lo, ratio_hi),
+    Direction     = direction,
+    `% larger`    = sprintf("%.1f%%", pct_larger),
+    p             = fmt_p(p.value),
+    `Holm p`      = fmt_p(p_holm)
+  ) |>
+  arrange(Posture, Condition)
+
+save_table(tab_simple_hc, "table8_hemispheric_effect_per_cell.md",
+           caption = paste("Hemispheric effect (ratio right/left) within each condition",
+                           "and posture; Holm-adjusted across the 2 conditions within",
+                           "each posture. Descriptive: wide CIs reflect",
+                           "between-subject variance that cancels in Tables 9-10"))
+
+# -----------------------------------------------------------------------------
+# B.3 DOES THE HEMISPHERIC EFFECT CHANGE WITH CONDITION?
+# Ratio of ratios within each posture:
+#     RR = (right/left)_contraction / (right/left)_rest
+# A within-subject difference of differences, so between-subject variance
+# cancels (df2 ~ 9639) and CIs are narrow. Holm across the 3 postures.
+# -----------------------------------------------------------------------------
+
+int_hc <- contrast(emm_hcp,
+                   interaction = c("pairwise", "revpairwise"),
+                   by          = "posture",
+                   adjust      = "none") |>
+  tidy_emm() |>
+  add_ratio() |>
+  mutate(
+    p_holm  = p.adjust(p.value, method = "holm"),
+    posture = factor(posture, levels = POSTURE_LEVELS)
+  )
+
+tab_int_hc <- int_hc |>
+  transmute(
+    Posture  = posture,
+    RR       = round(ratio, 2),
+    `95% CI` = fmt_ci(ratio_lo, ratio_hi),
+    p        = fmt_p(p.value),
+    `Holm p` = fmt_p(p_holm)
+  ) |>
+  arrange(Posture)
+
+save_table(tab_int_hc, "table9_hemisphere_by_condition_within_posture.md",
+           caption = paste("Hemisphere x condition interaction within each posture:",
+                           "ratio of ratios (contraction vs. rest of the right/left",
+                           "ratio); Holm-adjusted across the 3 postures"))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 # #############################################################################
 # #############################################################################
 # ##                                                                         ##
-# ##   ANALYSIS B — CONDITION x POSTURE, per muscle                          ##
+# ##   ANALYSIS C — CONDITION x POSTURE, per muscle                          ##
 # ##                                                                         ##
 # #############################################################################
 # #############################################################################
