@@ -138,7 +138,8 @@ emmip(mod, hemisphere ~ posture | condition)
 # hemisphere × condition, dentro de cada posture
 emmip(mod, hemisphere ~ condition | posture)
 
-
+# condition x posture, dentro de cada músculo
+emmip(mod, condition ~ posture | muscle, CIs = TRUE)
 
 
 emmeans(mod, ~ hemisphere | condition * posture)
