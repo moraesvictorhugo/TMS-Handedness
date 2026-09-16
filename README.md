@@ -29,8 +29,12 @@ two conditions (rest, contraction) across three postures (−45°, 0°, +45°).
   amplitude; Type III ANOVA (Satterthwaite) and partial eta squared.
 - `4_LMM_model_diagnostics.R` — model diagnostics: residuals, convergence,
   singularity, and outlier sensitivity.
-- `6_EMMs_Contrasts_Plotting_refactor.R` — estimated marginal means, pairwise
+- `6_EMMs_Contrasts_Plotting.R` — estimated marginal means, pairwise
   and interaction contrasts, and manuscript figures.
+- `7_sensitivity.R` — sensitivity analysis on per-cell means of log-transformed
+  MEP amplitude (one equally weighted value per subject and design cell, so
+  cells with many trials do not dominate); LMM with subject as a random effect
+  and Type III ANOVA (Satterthwaite).
 
 ## Reproducibility
 
