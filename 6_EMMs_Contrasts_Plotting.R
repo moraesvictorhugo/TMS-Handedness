@@ -32,7 +32,7 @@ library(knitr)
 # When TRUE, figures/tables are written to disk (dirs created on demand).
 # -----------------------------------------------------------------------------
 
-SAVE_FIGS   <- TRUE
+SAVE_FIGS   <- FALSE
 FIG_DIR     <- "figs"
 SAVE_TABLES <- FALSE
 TABLE_DIR   <- "tables"
