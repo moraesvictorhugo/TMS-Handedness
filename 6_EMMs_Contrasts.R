@@ -40,36 +40,36 @@ mod <- lmer(log(MEP_amplitude) ~ hemisphere * condition * posture * muscle +
                                   optCtrl = list(maxfun = 2e5)))
 
 # ---- A: hemisphere x condition, per muscle -----------------------------------
-emm_A <- emmeans(mod, ~ hemisphere | condition * muscle)
+emm_A <- emmeans(mod, ~ hemisphere | condition * muscle, type = "response")
 emm_A
-pairs(emm_A, adjust = "BH", type = "response")
+pairs(emm_A, adjust = "BH")
 
 emmip(mod, hemisphere ~ condition | muscle, CIs = TRUE, type = "response") +
   labs(title = "A: hemisphere x condition, per muscle",
        y = "MEP amplitude (uV, back-transformed)")
 
-# ---- B: hemisphere x condition x posture ------------------------------------
-emm_B <- emmeans(mod, ~ hemisphere | condition * posture)
+# ---- B: posture x hemisphere, per condition ------------------------------------
+emm_B <- emmeans(mod, ~ posture | condition * hemisphere, type = "response")
 emm_B
-pairs(emm_B, adjust = "BH", type = "response")
+pairs(emm_B, adjust = "BH")
 
 emmip(mod, hemisphere ~ posture | condition, CIs = TRUE, type = "response") +
-  labs(title = "B: hemisphere x condition x posture",
+  labs(title = "B: posture x hemisphere, per condition",
        y = "MEP amplitude (uV, back-transformed)")
 
-# ---- C: hemisphere x posture x muscle ---------------------------------------
-emm_C <- emmeans(mod, ~ hemisphere | posture * muscle)
+# ---- C: posture x hemisphere, per muscle ---------------------------------------
+emm_C <- emmeans(mod, ~ posture | hemisphere * muscle, type = "response")
 emm_C
-pairs(emm_C, adjust = "BH", type = "response")
+pairs(emm_C, adjust = "BH")
 
 emmip(mod, hemisphere ~ posture | muscle, CIs = TRUE, type = "response") +
   labs(title = "C: hemisphere x posture x muscle",
        y = "MEP amplitude (uV, back-transformed)")
 
 # ---- D: condition x posture, per muscle -------------------------------------
-emm_D <- emmeans(mod, ~ posture | condition * muscle)
+emm_D <- emmeans(mod, ~ posture | condition * muscle, type = "response")
 emm_D
-pairs(emm_D, adjust = "BH", type = "response")
+pairs(emm_D, adjust = "BH")
 
 emmip(mod, condition ~ posture | muscle, CIs = TRUE, type = "response") +
   labs(title = "D: condition x posture, per muscle",
