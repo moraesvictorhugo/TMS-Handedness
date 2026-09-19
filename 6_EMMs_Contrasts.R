@@ -48,29 +48,38 @@ emmip(mod, hemisphere ~ condition | muscle, CIs = TRUE, type = "response") +
   labs(title = "A: hemisphere x condition, per muscle",
        y = "MEP amplitude (uV, back-transformed)")
 
-# ---- B: posture x hemisphere, per condition ------------------------------------
-emm_B <- emmeans(mod, ~ posture | condition * hemisphere, type = "response")
+# ---- B: posture x hemisphere, per muscle -------------------------------------
+emm_B <- emmeans(mod, ~ posture | hemisphere * muscle, type = "response")
 emm_B
 pairs(emm_B, adjust = "BH")
 
-emmip(mod, hemisphere ~ posture | condition, CIs = TRUE, type = "response") +
-  labs(title = "B: posture x hemisphere, per condition",
+emmip(mod, hemisphere ~ posture | muscle, CIs = TRUE, type = "response") +
+  labs(title = "B: posture x hemisphere, per muscle",
        y = "MEP amplitude (uV, back-transformed)")
 
-# ---- C: posture x hemisphere, per muscle ---------------------------------------
-emm_C <- emmeans(mod, ~ posture | hemisphere * muscle, type = "response")
+# ---- C: posture x hemisphere, per condition ----------------------------------
+emm_C <- emmeans(mod, ~ posture | condition * hemisphere, type = "response")
 emm_C
 pairs(emm_C, adjust = "BH")
 
-emmip(mod, hemisphere ~ posture | muscle, CIs = TRUE, type = "response") +
-  labs(title = "C: hemisphere x posture x muscle",
+emmip(mod, hemisphere ~ posture | condition, CIs = TRUE, type = "response") +
+  labs(title = "C: posture x hemisphere, per condition",
        y = "MEP amplitude (uV, back-transformed)")
 
-# ---- D: condition x posture, per muscle -------------------------------------
-emm_D <- emmeans(mod, ~ posture | condition * muscle, type = "response")
+# ---- D: posture x muscle, per hemisphere -------------------------------------
+emm_D <- emmeans(mod, ~ posture | muscle * hemisphere, type = "response")
 emm_D
 pairs(emm_D, adjust = "BH")
 
+emmip(mod, posture ~ muscle | hemisphere, CIs = TRUE, type = "response") +
+  labs(title = "D: posture x muscle, per hemisphere",
+       y = "MEP amplitude (uV, back-transformed)")
+
+# ---- E: condition x posture, per muscle --------------------------------------
+emm_E <- emmeans(mod, ~ posture | condition * muscle, type = "response")
+emm_E
+pairs(emm_E, adjust = "BH")
+
 emmip(mod, condition ~ posture | muscle, CIs = TRUE, type = "response") +
-  labs(title = "D: condition x posture, per muscle",
+  labs(title = "E: condition x posture, per muscle",
        y = "MEP amplitude (uV, back-transformed)")
