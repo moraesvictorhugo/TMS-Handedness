@@ -8,6 +8,7 @@ library(dplyr)
 library(lme4)
 library(lmerTest)
 library(emmeans)
+library(ggplot2)
 
 options(contrasts = c("contr.sum", "contr.poly"))
 options(scipen = 999)
