@@ -65,6 +65,10 @@ emm_B <- emmeans(mod, ~ posture | hemisphere * muscle, type = "response")
 emm_B
 pairs(emm_B, adjust = "BH")
 
+emm_B1 <- emmeans(mod, ~ hemisphere | posture * muscle, type = "response")
+emm_B1
+pairs(emm_B1, adjust = "BH")
+
 emmip(mod, hemisphere ~ posture | muscle, CIs = TRUE, type = "response") +
   labs(title = "B: posture x hemisphere, per muscle",
        y = "MEP amplitude (uV, back-transformed)")
@@ -94,4 +98,13 @@ pairs(emm_E, adjust = "BH")
 
 emmip(mod, condition ~ posture | muscle, CIs = TRUE, type = "response") +
   labs(title = "E: condition x posture, per muscle",
+       y = "MEP amplitude (uV, back-transformed)")
+
+# ---- F: hemisphere x condition, per posture (Non-Signif)----------------------
+emm_F <- emmeans(mod, ~ hemisphere | condition * posture, type = "response")
+emm_F
+pairs(emm_F, adjust = "BH")
+
+emmip(mod, hemisphere ~ condition | posture, CIs = TRUE, type = "response") +
+  labs(title = "F: hemisphere x condition, per posture",
        y = "MEP amplitude (uV, back-transformed)")
