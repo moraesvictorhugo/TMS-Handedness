@@ -23,7 +23,6 @@ dat <- read_csv("data/results_reprocessed_all_trials_cleaned.csv",
                 show_col_types = FALSE) |>
   filter(!is.na(MEP_amplitude), MEP_amplitude > 0) |>
   mutate(
-    log_mep    = log(MEP_amplitude),
     subject    = factor(subject),
     hemisphere = factor(hemisphere, levels = c("HD", "HE"),
                         labels = c("right", "left")),
