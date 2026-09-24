@@ -157,6 +157,8 @@ print(p_cell)
 if (SAVE_FIGS) ggsave(file.path(FIG_DIR, "resid_by_cell.png"), p_cell,
                       width = 7, height = 5, dpi = 150)
 
+# Check model
+print(check_model(mod))
 
 # =============================================================================
 # 4. NUMERIC DIAGNOSTICS
