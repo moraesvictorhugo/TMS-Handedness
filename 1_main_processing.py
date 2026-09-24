@@ -1,10 +1,10 @@
 import os
-from mep_processing import run
+from processing_functions import run
 
 # === CONFIG ===
-FOLDER = os.path.expanduser("~/pCloudDrive/Archive/Professional/MS EEFD-UFRJ/Experimentos/Arquivos convertidos para análise/16")
-EXPORT_DATA = True  
-PLOT = False  
+FOLDER = os.path.expanduser("~/pCloudDrive/pCloud Sync/Archive/Professional/MS EEFD-UFRJ/Experimentos/Arquivos convertidos para análise/07")
+EXPORT_DATA = False  
+PLOT = True  
 
 # Muscle labels for signal columns 2, 3 and 4
 MUSCLE_NAMES = ["FRC", "ECR", "FPB"]
