@@ -13,7 +13,7 @@ library(ggplot2)
 
 # ---- Output settings ---------------------------------------------------------
 
-SAVE_FIGS <- FALSE
+SAVE_FIGS <- TRUE
 FIG_DIR   <- "figs"
 
 if (SAVE_FIGS) {
@@ -209,6 +209,75 @@ save_fig(
   p_hs,
   "fig4_hemisphere_condition_muscles.png",
   width = 9,
+  height = 5
+)
+# =============================================================================
+# FIGURE 5 — HEMISPHERE × POSTURE, FACETED BY CONDITION
+# =============================================================================
+
+# Estimated marginal means averaged equally across muscles
+emm_hpc <- emmeans(
+  mod,
+  ~ hemisphere * posture * condition,
+  weights = "equal"
+) |>
+  tidy_emm() |>
+  add_mep() |>
+  set_posture()
+
+# Per-subject geometric means, averaged equally across muscles
+d_subj_hpc <- dat |>
+  group_by(subject, muscle, hemisphere, condition, posture) |>
+  summarise(log_mep = mean(log_mep), .groups = "drop") |>
+  group_by(subject, hemisphere, condition, posture) |>
+  summarise(mep = exp(mean(log_mep)), .groups = "drop") |>
+  set_posture()
+
+p_hpc <- ggplot(
+  emm_hpc,
+  aes(
+    x = posture,
+    y = mep,
+    colour = hemisphere,
+    group = hemisphere
+  )
+) +
+  geom_line(
+    data = d_subj_hpc,
+    aes(group = interaction(subject, hemisphere)),
+    alpha = 0.15,
+    linewidth = 0.35,
+    position = DODGE
+  ) +
+  geom_point(
+    data = d_subj_hpc,
+    alpha = 0.18,
+    size = 1,
+    position = DODGE
+  ) +
+  geom_line(linewidth = 1.1, position = DODGE) +
+  geom_errorbar(
+    aes(ymin = lo, ymax = hi),
+    width = 0.08,
+    linewidth = 0.7,
+    position = DODGE
+  ) +
+  geom_point(size = 2.8, position = DODGE) +
+  facet_wrap(~ condition) +
+  scale_x_discrete(labels = POSTURE_LABS) +
+  scale_y_mep() +
+  scale_colour_manual(values = HEMI_COLS, name = "Hemisphere") +
+  labs(
+    x = "Wrist posture",
+    y = AXIS_MEP,
+    title = "Hemispheric asymmetry by wrist posture",
+    subtitle = paste(SUB_EMM, "; averaged equally across muscles")
+  )
+
+save_fig(
+  p_hpc,
+  "fig_hemisphere_posture_condition.png",
+  width = 8,
   height = 5
 )
 
