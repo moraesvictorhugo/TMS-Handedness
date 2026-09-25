@@ -1,4 +1,3 @@
-# dependencies.R — não precisa rodar, serve de manifesto
 library(readr)        # leitura de CSV
 library(dplyr)        # manipulação de dados
 library(lme4)         # modelos mistos
