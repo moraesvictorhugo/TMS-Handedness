@@ -92,6 +92,16 @@ emmip(mod, hemisphere ~ posture | condition, CIs = TRUE, type = "response") +
   labs(title = "C: posture x hemisphere, per condition",
        y = "MEP amplitude (uV, back-transformed)")
 
+# --- C1: interaction contrast (ratio of ratios) -------------------------------
+emm_C1 <- emmeans(mod, ~ posture * hemisphere | condition)
+
+RR_C <- contrast(
+  emm_C1,
+  interaction = c("pairwise", "revpairwise"),
+  adjust = "BH")
+
+summary(RR_C, type = "response", infer = c(TRUE, TRUE))
+
 # ---- D: posture x muscle, per hemisphere -------------------------------------
 emm_D <- emmeans(mod, ~ posture | muscle * hemisphere, type = "response")
 emm_D
