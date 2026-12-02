@@ -189,3 +189,21 @@ summary(pairs(emm_F), adjust = "BH", by = "posture")
 emmip(mod, hemisphere ~ condition | posture, CIs = TRUE, type = "response") +
   labs(title = "F: hemisphere x condition, per posture",
        y = "MEP amplitude (uV, back-transformed)")
+
+# ---- G: hemisphere comparisons per condition and posture ---------------------
+# Question: Does MEP amplitude differ between hemispheres within each
+# condition-posture combination?
+# Averaged across muscles
+# BH correction: two families of 3 contrasts, one per condition
+
+emm_G <- emmeans(mod, ~ hemisphere | condition * posture,
+                 type = "response")
+
+summary(emm_G, adjust = "none")
+
+summary(pairs(emm_G), adjust = "BH", by = "condition")
+
+emmip(mod, hemisphere ~ posture | condition,
+      CIs = TRUE, type = "response") +
+  labs(title = "G: hemisphere comparisons per condition and posture",
+       y = "MEP amplitude (uV, back-transformed)")
